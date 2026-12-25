@@ -6,4 +6,4 @@ RUN apk add --no-cache ca-certificates
 COPY --from=pb /out/base /pocketbase
 COPY pb_migrations /pb_migrations
 EXPOSE 8080
-CMD ["sh", "-c", "exec /pocketbase serve --http=0.0.0.0:${PORT:-8080} --dir=/pb_data --migrationsDir=/pb_migrations"]
+CMD ["sh", "-c", "exec /pocketbase serve --dev=false --http=0.0.0.0:${PORT:-8080} --dir=/pb_data --migrationsDir=/pb_migrations"]

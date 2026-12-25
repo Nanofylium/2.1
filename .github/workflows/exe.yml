@@ -15,7 +15,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
       - run: docker build -t caixa-aj-servidor servidor
-      - run: docker create --name c caixa-aj-servidor && docker cp c:/pocketbase ./pocketbase
+      - run: docker create --name extrair caixa-aj-servidor && docker cp extrair:/pocketbase ./pocketbase
       - run: python -m pytest -q tests/test_servidor.py
         env:
           POCKETBASE: ./pocketbase
