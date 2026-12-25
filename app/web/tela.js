@@ -96,7 +96,7 @@ $('k-volta').addEventListener('click', () => porta());
 async function sair() {
   await api('sair');
   P = null;
-  ['fe', 'fc', 'fd'].forEach(f => $(f).reset());
+  ['fe', 'fc', 'fd', 'fj'].forEach(f => $(f).reset());
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   limpaNota();
   await porta();
@@ -108,7 +108,7 @@ let parado = Date.now();
 setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(sair); }, 15000);
 
 /* ---------- telas ---------- */
-const VISTAS = ['caixa', 'entrada', 'compra', 'historico', 'livro', 'socios'];
+const VISTAS = ['caixa', 'entrada', 'compra', 'historico', 'banco', 'livro', 'socios'];
 function rota() {
   const h = VISTAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'caixa';
   VISTAS.forEach(v => { $('v-' + v).hidden = v !== h; });
@@ -169,6 +169,7 @@ async function pinta() {
   op('forn', L.filter(x => x.tipo === 'compra').map(x => x.quem));
   op('obras', L.map(x => x.obra));
   if (document.activeElement?.form?.id !== 'fr') { $('r-razao').value = P.razao; $('r-cnpj').value = P.cnpj; }
+  banco();
   lista();
   depois();
 }
@@ -263,6 +264,10 @@ $('c-nota').addEventListener('change', async e => {
       lidos.push(`CNPJ ${f}`);
       if (!$('c-cnpj').value) $('c-cnpj').value = f;
     }
+    if (l.numero) {
+      lidos.push(`nota ${l.numero}`);
+      if (!$('c-doc').value) $('c-doc').value = l.numero;
+    }
     $('c-lido').textContent = lidos.length ? `Li na nota: ${lidos.join(', ')}. Confira antes de declarar.` : 'Foto anexada, mas não consegui ler os dados. Preencha à mão.';
   } catch (x) {
     if (minha === leitura) $('c-lido').textContent = x.message;
@@ -295,6 +300,57 @@ $('fd').addEventListener('submit', e => {
   }, 'd-err');
 });
 $('b-ver').addEventListener('click', () => agir(async () => { await pinta(); toast('Verificação concluída.'); }));
+
+/* ---------- banco ---------- */
+let mov = null;
+const movimento = (m, i) => `<div class="row"><b>${esc(m.texto || 'Movimento sem descrição')}</b><span class="v">${m.valor > 0 ? '+ ' : '− '}${R(Math.abs(m.valor))}</span>` +
+  `<small>${D(m.data)}${m.conta ? ', conta final ' + esc(m.conta) : ''}</small>` + (m.motivo ? `<small class="full">${esc(m.motivo.motivo)}, por ${esc(m.motivo.socio)}</small>` :
+  `<span class="acoes"><button data-d="${i}">${m.valor > 0 ? 'Registrar entrada' : 'Declarar'}</button><button data-j="${i}">Justificar</button></span>`) + '</div>';
+function banco() {
+  const b = P.banco;
+  $('bk-res').innerHTML = b ? `<p class="${b.pendentes.length ? 'bad' : 'ok'}"><b>${b.conferidos} de ${b.total} movimentos conferem.</b> ${b.pendentes.length ? b.pendentes.length + ' sem declaração.' : 'Nada pendente.'}${b.semBanco.length ? ' Lançamentos que não aparecem no extrato: ' + b.semBanco.join(', ') + '.' : ''}</p>` : '';
+  $('bk-pend').innerHTML = b?.pendentes.slice(0, 200).map(movimento).join('') || `<p class="soft">${b ? 'Tudo declarado ou justificado.' : 'Importe um extrato para comparar.'}</p>`;
+  $('bk-just').innerHTML = b?.justificados.map(movimento).join('') || '<p class="soft">Nenhum.</p>';
+  $('bk-ext').innerHTML = P.extratos.map(e => `<div class="row"><b>${D(e.inicio)} a ${D(e.fim)}</b><span></span><small>${[e.banco && 'banco ' + esc(e.banco), e.conta && 'conta final ' + esc(e.conta), 'importado por ' + esc(e.socio) + ' em ' + quando(e.em)].filter(Boolean).join(', ')}</small></div>`).join('') || '<p class="soft">Nenhum.</p>';
+}
+async function enviar() {
+  if (P.pasta) await sincronizar().catch(x => toast('Registrado aqui, mas não enviado: ' + x.message));
+}
+$('b-ofx').addEventListener('click', () => agir(async () => {
+  const n = await api('importar_extrato');
+  if (!n) return;
+  await pinta();
+  toast(`${n} movimentos importados.`);
+  await enviar();
+}));
+$('bk-pend').addEventListener('click', e => {
+  const j = e.target.closest('[data-j]'), d = e.target.closest('[data-d]');
+  if (j) {
+    mov = P.banco.pendentes[j.dataset.j];
+    $('j-info').textContent = `${D(mov.data)}, ${mov.texto}, ${R(Math.abs(mov.valor))}`;
+    $('fj').reset();
+    $('j-err').textContent = '';
+    $('dj').showModal();
+  }
+  if (d) {
+    const m = P.banco.pendentes[d.dataset.d], p = m.valor > 0 ? 'e' : 'c';
+    $(p + '-valor').value = emTexto(Math.abs(m.valor));
+    $(p + '-data').value = m.data;
+    location.hash = p === 'e' ? 'entrada' : 'compra';
+    depois();
+  }
+});
+$('j-x').addEventListener('click', () => $('dj').close());
+$('fj').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    await api('registrar', 'justificativa', {ref: mov.ref, item: mov.item, motivo: $('j-motivo').value});
+    $('dj').close();
+    await pinta();
+    toast('Justificativa registrada.');
+    await enviar();
+  }, 'j-err');
+});
 
 /* ---------- livro-caixa ---------- */
 const livro = formato => agir(async () => {
@@ -340,6 +396,9 @@ async function sincronizar(avisar) {
 }
 $('b-sinc').addEventListener('click', () => agir(() => sincronizar(true)));
 $('b-pasta').addEventListener('click', () => agir(async () => { if (await api('escolher_pasta')) { await pinta(); await sincronizar(true); } }));
+
+$('b-lic').addEventListener('click', () => agir(async () => { $('dl-t').textContent = await api('licencas'); $('dl').showModal(); }));
+$('dl-x').addEventListener('click', () => $('dl').close());
 
 /* ---------- início ---------- */
 rota();

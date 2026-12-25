@@ -6,3 +6,4 @@ dist/
 # dados do caixa nunca entram no repositório
 *.ajcaixa
 *.db
+app/web/licencas.txt

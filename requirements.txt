@@ -5,3 +5,8 @@ pillow==13.0.0
 pywebview==6.2.1
 rapidocr==3.10.1
 reportlab==5.2.0
+beautifulsoup4==4.15.0
+lxml==6.2.1
+ofxparse==0.21
+six==1.17.0
+zxing-cpp==3.2.2

@@ -59,6 +59,20 @@ def interpretar(linhas):
     return {"total": total, "valores": sorted(set(valores))[:200], "data": dia, "cnpj": cnpj}
 
 
+def ler_chave(bruto):
+    """Lê a chave de acesso no QR code ou no código de barras da nota.
+
+    Só usa o texto do código. O endereço do QR code nunca é aberto.
+    """
+    import zxingcpp
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(bruto))).convert("L")
+    for c in zxingcpp.read_barcodes(img):
+        for t in re.findall(r"(?<![0-9A-Z])[0-9]{6}[0-9A-Z]{12}[0-9]{26}(?![0-9A-Z])", c.text):
+            if documentos.chave_valida(t):
+                return t
+    return ""
+
+
 def _em_linhas(caixas, textos):
     """Junta trechos que estão na mesma altura, como rótulo e valor."""
     itens = []

@@ -126,11 +126,12 @@ def _lido(v):
         return None
     ok = (
         isinstance(v, dict)
-        and set(v) == {"valores", "data", "cnpj"}
+        and set(v) in ({"valores", "data", "cnpj"}, {"valores", "data", "cnpj", "chave"})
         and isinstance(v["valores"], list)
         and len(v["valores"]) <= 200
         and all(type(x) is int and 0 <= x <= VALOR_MAXIMO for x in v["valores"])
         and all(isinstance(v[c], str) and len(v[c]) <= 20 for c in ("data", "cnpj"))
+        and (not v.get("chave") or (isinstance(v["chave"], str) and documentos.chave_valida(v["chave"])))
     )
     if not ok:
         raise Erro("Leitura da nota inválida.")
@@ -167,6 +168,23 @@ def limpar(tipo, d):
         if not _hash_valido(d.get("ref")):
             raise Erro("Lançamento não encontrado.")
         return {"valor": _valor(d, 0), "ref": d["ref"], "motivo": _texto(d, "motivo", "motivo", 500)}
+    if tipo == "extrato":
+        itens = d.get("itens")
+        if not isinstance(itens, list) or not 1 <= len(itens) <= 5000:
+            raise Erro("Extrato inválido.")
+        limpos = []
+        for i in itens:
+            if not isinstance(i, dict) or type(i.get("valor")) is not int or not 0 < abs(i["valor"]) <= VALOR_MAXIMO:
+                raise Erro("Extrato inválido.")
+            limpos.append({"id": _texto(i, "id", "extrato", 80, False), "data": _data(i), "valor": i["valor"],
+                           "texto": _texto(i, "texto", "extrato", 120, False)})
+        inicio, fim = _data({"data": d.get("inicio")}), _data({"data": d.get("fim")})
+        return {"banco": _texto(d, "banco", "banco", 20, False), "conta": _texto(d, "conta", "conta", 4, False),
+                "inicio": inicio, "fim": fim, "itens": limpos}
+    if tipo == "justificativa":
+        if not _hash_valido(d.get("ref")) or type(d.get("item")) is not int or not 0 <= d["item"] < 5000:
+            raise Erro("Movimento não encontrado.")
+        return {"ref": d["ref"], "item": d["item"], "motivo": _texto(d, "motivo", "motivo", 500)}
     if tipo == "socio":
         cofre = d.get("cofre")
         if not isinstance(cofre, dict) or set(cofre) != {"sal", "nonce", "chave"}:
@@ -312,11 +330,11 @@ class Livro:
         return h
 
     def registrar(self, tipo, dados):
-        if tipo not in ("entrada", "compra", "correcao"):
+        if tipo not in ("entrada", "compra", "correcao", "extrato", "justificativa"):
             raise Erro("Tipo de registro desconhecido.")
         with self.trava, self._transacao():
             limpo = limpar(tipo, dados)
-            if tipo != "correcao" and limpo["data"] > date.today().isoformat():
+            if tipo in ("entrada", "compra") and limpo["data"] > date.today().isoformat():
                 raise Erro("A data não pode ser no futuro.")
             if tipo == "compra" and limpo["nota"] and self.foto(limpo["nota"]) is None:
                 raise Erro("Foto da nota não encontrada.")
@@ -326,6 +344,12 @@ class Livro:
                     raise Erro("Lançamento não encontrado.")
                 if alvo["atual"] == limpo["valor"]:
                     raise Erro("Esse já é o valor atual.")
+            if tipo == "extrato" and any(all(e[k] == limpo[k] for k in limpo) for e in self.do_tipo("extrato")):
+                raise Erro("Este extrato já foi importado.")
+            if tipo == "justificativa":
+                e = next((e for e in self.do_tipo("extrato") if e["hash"] == limpo["ref"]), None)
+                if not e or limpo["item"] >= len(e["itens"]):
+                    raise Erro("Movimento não encontrado.")
             return self._acrescentar(tipo, limpo)
 
     def guardar_foto(self, dados):
@@ -339,6 +363,12 @@ class Livro:
         return l[0] if l else None
 
     # ---------- leitura ----------
+    def do_tipo(self, tipo):
+        with self.trava:
+            nomes = self.socios()
+            return [{**r["dados"], "hash": r["hash"], "em": r["em"], "socio": nomes.get(r["socio"], {}).get("nome", "?")}
+                    for r in self._lidos() if r["tipo"] == tipo]
+
     def lancamentos(self):
         """Lançamentos em ordem, com o valor atual depois das correções."""
         with self.trava:
@@ -474,6 +504,10 @@ class Livro:
             if any(r["tipo"] == "correcao" and r["dados"]["ref"] not in alvos for r, _, _ in abertos):
                 raise Erro("O arquivo está incompleto: falta o original de uma correção.")
 
+            extratos = {r["hash"] for r, _, _ in abertos if r["tipo"] == "extrato"} | {e["hash"] for e in self.do_tipo("extrato")}
+            if any(r["tipo"] == "justificativa" and r["dados"]["ref"] not in extratos for r, _, _ in abertos):
+                raise Erro("O arquivo está incompleto: falta um extrato.")
+
             if novos and not confirmar:
                 return {"confirmar": list(novos.values())}
             guardar = {}
@@ -496,7 +530,7 @@ class Livro:
                     self._gravar_config("topo:" + r["corrente"], f"{r['n']}:{r['hash']}")
                 for a in avisos:
                     self.incidente(a)
-            return {"novos": sum(r["tipo"] in ("entrada", "compra", "correcao") for r, _, _ in incluir), "avisos": avisos}
+            return {"novos": sum(r["tipo"] not in ("socio", "aparelho") for r, _, _ in incluir), "avisos": avisos}
 
 
 class _Transacao:

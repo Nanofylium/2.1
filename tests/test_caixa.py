@@ -5,7 +5,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import conferencia, documentos, leitor, relatorio
+from app import conferencia, documentos, extrato, leitor, relatorio
+from app.main import OFX_TESTE
 from app import livro as L
 
 HOJE = date.today().isoformat()
@@ -216,6 +217,60 @@ def test_livro_caixa(ana):
     texto = relatorio.em_csv(anterior, linhas, final).decode("utf-8-sig")
     assert ";'=1+1" in texto and "1.200,00" in texto
     assert relatorio.em_pdf(anterior, linhas, final, hoje.year, hoje.month, "A & B", "").startswith(b"%PDF")
+
+
+CHAVE = "29261211222333000181650010000012341123456780"
+
+
+def test_chave_da_nota(ana):
+    assert documentos.chave_valida(CHAVE) and not documentos.chave_valida(CHAVE[:-1] + "1")
+    assert documentos.da_chave(CHAVE) == {"cnpj": "11222333000181", "numero": "1234"}
+    lido = {"valores": [5000], "data": "", "cnpj": "", "chave": CHAVE}
+    a, b = ana.guardar_foto(b"a"), ana.guardar_foto(b"b")
+    ana.registrar("compra", compra(nota=a, lido=lido))
+    ana.registrar("compra", compra(nota=b, lido=lido, quem="Outro", cnpj="52998224725"))
+    t = {(x["titulo"], x["num"]) for x in conferencia.alertas(ana.lancamentos())}
+    assert {("Mesma nota usada duas vezes", 2), ("Fornecedor diferente da nota", 2)} <= t
+
+
+def itens(*v):
+    return [{"id": str(i), "data": d.isoformat(), "valor": c, "texto": t} for i, (d, c, t) in enumerate(v)]
+
+
+def test_extrato_aponta_o_que_nao_foi_declarado(dupla):
+    ana, bia = dupla
+    d = date.today() - timedelta(20)
+    ana.registrar("entrada", entrada(data=d.isoformat()))
+    ana.registrar("compra", compra(data=d.isoformat()))
+    ana.registrar("compra", compra(data=d.isoformat(), valor=777))
+    ana.registrar("compra", compra(data=d.isoformat(), valor=888, forma="Dinheiro"))
+    e = {"banco": "001", "conta": "3456", "inicio": d.isoformat(), "fim": HOJE,
+         "itens": itens((d, 100000, "cliente"), (d + timedelta(2), -5000, "loja"), (d, -5000, "loja"), (d, -30000, "saque"))}
+    h = ana.registrar("extrato", e)
+    with pytest.raises(L.Erro, match="já foi"):
+        ana.registrar("extrato", e)
+    ana.registrar("extrato", {**e, "itens": e["itens"][:3]})  # período repetido não duplica
+    r = extrato.conferir(ana.lancamentos(), ana.do_tipo("extrato"), [])
+    assert sorted(m["valor"] for m in r["pendentes"]) == [-30000, -5000]
+    assert (r["conferidos"], r["total"], r["semBanco"]) == (2, 4, [3])
+    bia.importar(ana.exportar())
+    bia.registrar("justificativa", {"ref": h, "item": 3, "motivo": "saque para o caixa"})
+    ana.importar(bia.exportar())
+    r = extrato.conferir(ana.lancamentos(), ana.do_tipo("extrato"), ana.do_tipo("justificativa"))
+    assert [m["valor"] for m in r["pendentes"]] == [-5000] and r["justificados"][0]["motivo"]["socio"] == "Bia"
+    assert ana.verificar() == []
+
+
+def test_ler_ofx():
+    e = extrato.ler_ofx(OFX_TESTE)[0]
+    assert (e["conta"], e["inicio"], e["fim"]) == ("3456", "2026-01-01", "2026-01-31")
+    assert e["itens"] == [{"id": "1", "data": "2026-01-05", "valor": -123456, "texto": "PIX LOJA"}]
+    br = OFX_TESTE.replace(b"-1234.56", b"-1.234,56").replace(b"20260105", b"20260105000000[-3:BRT]").replace(b"PIX LOJA", "PADARIA S\u00c3O JO\u00c3O".encode("cp1252"))
+    i = extrato.ler_ofx(br)[0]["itens"][0]
+    assert (i["valor"], i["data"], i["texto"]) == (-123456, "2026-01-05", "PADARIA SÃO JOÃO")
+    for ruim in (b"", b"a;b;c", b"<OFX>", OFX_TESTE.replace(b"-1234.56", b"abc")):
+        with pytest.raises(L.Erro):
+            extrato.ler_ofx(ruim)
 
 
 def test_interpreta_nota():

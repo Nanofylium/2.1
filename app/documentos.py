@@ -19,6 +19,19 @@ def cpf_valido(t):
     return all(t[n] == _digito(t, range(n + 1, 1, -1)) for n in (9, 10))
 
 
+def chave_valida(t):
+    """Chave de acesso de 44 posições da NF-e ou NFC-e."""
+    if not re.fullmatch(r"[0-9]{6}[0-9A-Z]{12}[0-9]{26}", t) or t[20:22] not in ("55", "65"):
+        return False
+    return t[43] == _digito(t, [(42 - i) % 8 + 2 for i in range(43)])
+
+
+def da_chave(t):
+    """CNPJ de quem emitiu e número da nota, que fazem parte da chave."""
+    emitente = t[6:20]
+    return {"cnpj": emitente if cnpj_valido(emitente) else "", "numero": str(int(t[25:34]))}
+
+
 def limpo(t):
     return re.sub(r"[.\-/\s]", "", t).upper()
 

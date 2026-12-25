@@ -10,7 +10,7 @@
 </div></div>
 <div class="app" id="app" hidden>
 <aside><img alt="AJ Serviços de Construção" src="logo.jpg">
-<nav><a href="#caixa">Caixa</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#livro">Livro-caixa</a><a href="#socios">Sócios</a></nav>
+<nav><a href="#caixa">Caixa</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#banco">Banco</a><a href="#livro">Livro-caixa</a><a href="#socios">Sócios</a></nav>
 <div class="who"><p class="soft" style="margin:0 0 8px">Sócio: <b id="nome"></b></p><button id="b-sair">Sair</button></div></aside>
 <main>
 <p class="bad" id="faixa-falha" role="alert" hidden></p>
@@ -45,6 +45,9 @@
  <div class="bar"><button id="b-ver">Verificar histórico</button></div>
  <div class="bar"><label>Buscar<input id="h-q" type="search" placeholder="Fornecedor, empresa, obra"></label><label>Mostrar<select id="h-t"><option value="">Tudo</option><option value="entrada">Entradas</option><option value="compra">Compras</option><option value="correcao">Correções</option></select></label><label>Sócio<select id="h-s"><option value="">Os dois</option></select></label></div>
  <div id="lista"></div></section>
+<section id="v-banco" hidden><h1>Banco</h1><p class="soft">Compare o extrato da conta com o que os sócios declararam. No site do banco, exporte o extrato em OFX (às vezes aparece como Money).</p>
+ <div class="act" style="margin:0 0 24px"><button class="pri" id="b-ofx">Importar extrato</button></div><div id="bk-res"></div><h2>Sem declaração</h2><div id="bk-pend"></div>
+ <div class="sep"><h2>Justificados</h2><div id="bk-just"></div></div><div class="sep"><h2>Extratos importados</h2><div id="bk-ext"></div></div></section>
 <section id="v-livro" hidden><h1>Livro-caixa</h1><p class="soft">Gera o movimento do mês em ordem de data, com saldo anterior, correções e saldo final, para entregar ao contador.</p>
  <form id="fl" novalidate><label class="w">Mês<input type="month" id="r-mes"></label><p class="err w" id="r-err" role="alert"></p><div class="act w" style="margin:0"><button class="pri">Salvar em PDF</button><button type="button" id="r-csv">Salvar planilha CSV</button></div></form>
  <div class="sep"><h2>Dados da empresa</h2><form id="fr" novalidate><label>Razão social<input id="r-razao" maxlength="150"></label><label>CNPJ<input id="r-cnpj" maxlength="18"></label><p class="err w" id="r2-err" role="alert"></p><div class="w"><button>Salvar dados</button></div></form></div>
@@ -53,10 +56,13 @@
  <div id="s-lista"></div>
  <div class="sep"><h2>Pasta compartilhada</h2><p class="soft" id="s-pasta"></p><div class="act" style="margin:0"><button class="pri" id="b-sinc">Atualizar agora</button><button id="b-pasta">Escolher pasta</button></div></div>
  <div class="sep"><h2>Enviar por arquivo</h2><p class="soft">Salve o arquivo e mande ao outro sócio. Ele contém os lançamentos e as fotos das notas: envie só para ele.</p><div class="act" style="margin:0"><button id="b-exp">Salvar arquivo</button><button id="b-imp">Abrir arquivo recebido</button></div></div>
- <div class="sep"><h2>Ocorrências</h2><div id="s-inc"></div></div></section>
+ <div class="sep"><h2>Ocorrências</h2><div id="s-inc"></div></div>
+ <div class="sep"><button id="b-lic">Licenças dos projetos usados</button></div></section>
 </main></div>
 <dialog id="dlg"><h2>Corrigir lançamento</h2><p class="soft" id="d-info"></p><form id="fd" novalidate><label>Valor correto (R$)<input id="d-valor" inputmode="decimal"><small>Use 0 para anular o lançamento.</small></label><label>Motivo da correção<input id="d-motivo"></label><p class="err" id="d-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Registrar correção</button><button type="button" id="d-x">Cancelar</button></div></form></dialog>
 <div id="toast" role="status" hidden></div>
 <dialog id="dc"><h2>Confirmar o outro sócio</h2><p>Este arquivo traz um sócio que este computador ainda não conhece. Ligue para ele e compare o código.</p><div id="dc-lista"></div><p class="soft">Se o código for diferente, cancele.</p><div class="act" style="margin:0"><button class="pri" id="dc-ok">O código é igual</button><button id="dc-x">Cancelar</button></div></dialog>
+<dialog id="dj"><h2>Justificar movimento</h2><p class="soft" id="j-info"></p><form id="fj" novalidate><label>Motivo<input id="j-motivo" maxlength="500"><small>Exemplo: saque, fatura do cartão ou transferência entre contas da empresa.</small></label><p class="err" id="j-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Registrar</button><button type="button" id="j-x">Cancelar</button></div></form></dialog>
+<dialog id="dl" style="width:min(820px,calc(100vw - 32px))"><h2>Licenças</h2><pre class="lic" id="dl-t"></pre><button id="dl-x">Fechar</button></dialog>
 <dialog id="df" style="width:min(820px,calc(100vw - 32px))"><img class="foto" id="df-img" alt="Foto da nota fiscal"><button id="df-x">Fechar</button></dialog>
 <script src="tela.js"></script></body></html>

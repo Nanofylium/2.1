@@ -6,10 +6,10 @@ import os
 import sys
 import tempfile
 
-from . import conferencia, documentos, leitor, relatorio
+from . import conferencia, documentos, extrato, leitor, relatorio
 from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
 
-VERSAO = "0.2.0"
+VERSAO = "0.3.0"
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 EXT = ".ajcaixa"
 
@@ -69,6 +69,14 @@ class Api:
         return {"versao": VERSAO, "socios": s, "podeCriar": len(s) < 2, "categorias": CATEGORIAS, "eu": self._livro.eu}
 
     @ponte
+    def licencas(self):
+        try:
+            with open(os.path.join(WEB, "licencas.txt"), encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            raise Erro("A lista de licenças só existe no .exe gerado.") from None
+
+    @ponte
     def criar_socio(self, nome, senha, aceite):
         self._livro.criar_socio(nome, senha, aceite)
 
@@ -84,11 +92,14 @@ class Api:
     def painel(self):
         self._logado()
         l = self._livro.lancamentos()
+        extratos = self._livro.do_tipo("extrato")
+        banco = extrato.conferir(l, extratos, self._livro.do_tipo("justificativa")) if extratos else None
         soma = lambda t, s=None: sum(x["atual"] for x in l if x["tipo"] == t and (s is None or x["socio_id"] == s))
         return {
             "lancamentos": l, "entrou": soma("entrada"), "saiu": soma("compra"),
             "porSocio": [{**s, "valor": soma("compra", s["id"])} for s in self._livro.socios().values()],
-            "alertas": conferencia.alertas(l), "falhas": self._livro.verificar(),
+            "alertas": conferencia.alertas(l, banco), "banco": banco,
+            "extratos": [{k: e[k] for k in ("banco", "conta", "inicio", "fim", "socio", "em")} for e in extratos], "falhas": self._livro.verificar(),
             "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""),
             "razao": self._livro._config("razao", ""), "cnpj": documentos.formatar(self._livro._config("cnpj", "")),
         }
@@ -110,15 +121,24 @@ class Api:
         except Exception:  # a leitura é uma ajuda; sem ela a compra ainda pode ser declarada
             logging.exception("falha ao ler a nota")
             lido = {"total": 0, "valores": [], "data": "", "cnpj": ""}
+        lido.update(chave="", numero="")
+        try:
+            lido["chave"] = leitor.ler_chave(bruto)
+        except Exception:
+            logging.exception("falha ao ler o código da nota")
+        if lido["chave"]:
+            da_nota = documentos.da_chave(lido["chave"])
+            lido["numero"] = da_nota["numero"]
+            lido["cnpj"] = da_nota["cnpj"] or lido["cnpj"]
         import hashlib
         h = hashlib.sha256(jpeg).hexdigest()
-        self._leituras = {h: (jpeg, {k: lido[k] for k in ("valores", "data", "cnpj")})}
+        self._leituras = {h: (jpeg, {k: lido[k] for k in ("valores", "data", "cnpj", "chave")})}
         return {"nota": h, **lido}
 
     @ponte
     def registrar(self, tipo, dados):
         self._logado()
-        if not isinstance(dados, dict):
+        if not isinstance(dados, dict) or tipo == "extrato":
             raise Erro("Registro inválido.")
         dados = dict(dados)
         dados.pop("lido", None)
@@ -139,6 +159,29 @@ class Api:
         if d is None:
             raise Erro("Foto não encontrada.")
         return "data:image/jpeg;base64," + base64.b64encode(d).decode()
+
+    # ---------- banco ----------
+    @ponte
+    def importar_extrato(self):
+        self._logado()
+        import webview
+        c = self._dialogo(webview.FileDialog.OPEN, file_types=("Extrato do banco (*.ofx)",))
+        if not c:
+            return None
+        if os.path.getsize(c) > extrato.TAMANHO_MAXIMO:
+            raise Erro("O extrato é grande demais. Exporte um período menor.")
+        with open(c, "rb") as f:
+            contas = extrato.ler_ofx(f.read())
+        novos, repetido = 0, None
+        for e in contas:
+            try:
+                self._livro.registrar("extrato", e)
+                novos += len(e["itens"])
+            except Erro as erro:
+                repetido = erro
+        if not novos:
+            raise repetido
+        return novos
 
     # ---------- livro-caixa ----------
     def _gerar_livro(self, mes, formato):
@@ -245,6 +288,23 @@ class Api:
         return {"novos": novos, "erros": erros}
 
 
+OFX_TESTE = b"""OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:USASCII
+CHARSET:1252
+COMPRESSION:NONE
+OLDFILEUID:NONE
+NEWFILEUID:NONE
+
+<OFX><BANKMSGSRSV1><STMTTRNRS><TRNUID>1<STATUS><CODE>0<SEVERITY>INFO</STATUS><STMTRS><CURDEF>BRL
+<BANKACCTFROM><BANKID>001<ACCTID>12345-6<ACCTTYPE>CHECKING</BANKACCTFROM>
+<BANKTRANLIST><DTSTART>20260101<DTEND>20260131
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260105<TRNAMT>-1234.56<FITID>1<MEMO>PIX LOJA</STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>0<DTASOF>20260131</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"""
+
+
 def autoteste(saida):
     """Usado na geração do .exe: confere livro, leitura da nota e janela."""
     import json
@@ -255,21 +315,27 @@ def autoteste(saida):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
             api = Api(Livro(os.path.join(t, "a.db")))
             assert api.criar_socio("Teste", "senha de teste", True)["ok"]
-            img = Image.new("RGB", (900, 500), "white")
+            chave = "29261211222333000181650010000012341123456780"
+            img = Image.new("RGB", (900, 900), "white")
             d = ImageDraw.Draw(img)
             fonte = ImageFont.load_default(40)
             for i, s in enumerate(("CNPJ 11.222.333/0001-81", "Data 05/01/2026", "Cimento 1.200,00", "VALOR TOTAL R$ 1.234,56")):
                 d.text((40, 40 + i * 100), s, fill="black", font=fonte)
+            import zxingcpp
+            qr = zxingcpp.create_barcode("http://exemplo.invalid/qrcode?p=" + chave + "|2|1|1|AA", zxingcpp.BarcodeFormat.QRCode).to_image(scale=6)
+            img.paste(Image.fromarray(__import__("numpy").array(qr)), (40, 470))
             c = os.path.join(t, "n.png")
             img.save(c)
             with open(c, "rb") as f:
                 lido = api.ler_foto(base64.b64encode(f.read()).decode())
             res["lido"] = lido
-            assert lido["dados"]["total"] == 123456 and lido["dados"]["data"] == "2026-01-05", lido
+            assert lido["dados"]["total"] == 123456 and lido["dados"]["data"] == "2026-01-05" and lido["dados"]["chave"] == chave, lido
+            assert extrato.ler_ofx(OFX_TESTE)[0]["itens"][0]["valor"] == -123456
             r = api.registrar("compra", {"valor": 123456, "data": "2026-01-05", "quem": "Loja", "obra": "Obra",
                                          "forma": "Pix", "desc": "Cimento", "categoria": "Material", "nota": lido["dados"]["nota"]})
             assert r["ok"], r
             assert not api.painel()["dados"]["falhas"]
+            assert "zxing-cpp" in api.licencas()["dados"]
             assert api._gerar_livro("2026-01", "pdf").startswith(b"%PDF")
             api.sair()
             j = webview.create_window("autoteste", os.path.join(WEB, "index.html"), js_api=api, hidden=True)

@@ -2,10 +2,12 @@
 from datetime import date, datetime
 from statistics import median
 
+from . import documentos
+
 LIMITE_DME = 30_000_00  # IN RFB 1.761/2017, por pagador e por mês
 
 
-def alertas(lancamentos):
+def alertas(lancamentos, banco=None):
     saida = []
 
     def avisa(titulo, x, texto):
@@ -16,6 +18,12 @@ def alertas(lancamentos):
     if entradas < sum(x["atual"] for x in compras):
         saida.append({"titulo": "Saldo negativo", "num": 0, "texto": "As compras passaram do dinheiro recebido."})
 
+    if banco and banco["pendentes"]:
+        saida.append({"titulo": "Movimentos do banco sem declaração", "num": 0,
+                      "texto": f"{len(banco['pendentes'])} a conferir. Veja em Banco."})
+    for x in lancamentos:
+        if banco and x["num"] in banco["semBanco"]:
+            avisa("Não aparece no extrato", x, "O banco não mostra este valor perto dessa data.")
     for x in lancamentos:
         if x["tipo"] == "entrada" and x["atual"] and not x["doc"]:
             avisa("Entrada sem nota emitida", x, "Informe o número da nota fiscal emitida ao cliente.")
@@ -35,9 +43,13 @@ def alertas(lancamentos):
             avisa("Compra anulada", x, "Confira o motivo da correção no histórico.")
             continue
         dia = date.fromisoformat(x["data"])
-        igual = next((a for a in anteriores if x["nota"] and a["nota"] == x["nota"]), None)
+        chave = (x["lido"] or {}).get("chave", "")
+        igual = next((a for a in anteriores if (x["nota"] and a["nota"] == x["nota"]) or (chave and (a["lido"] or {}).get("chave") == chave)), None)
+        emitente = documentos.da_chave(chave)["cnpj"] if chave else ""
+        if emitente and x["cnpj"] and emitente != x["cnpj"]:
+            avisa("Fornecedor diferente da nota", x, "O CNPJ informado não é o de quem emitiu a nota.")
         if igual:
-            avisa("Mesma nota usada duas vezes", x, f"A foto é a mesma do lançamento {igual['num']}.")
+            avisa("Mesma nota usada duas vezes", x, f"É a mesma nota do lançamento {igual['num']}.")
         else:
             igual = next((a for a in anteriores if a["quem"].casefold() == x["quem"].casefold() and a["atual"] == x["atual"]
                           and abs((date.fromisoformat(a["data"]) - dia).days) <= 3), None)

@@ -10,6 +10,8 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 - **Compra:** dá baixa no saldo, com foto da nota.
 - **Leitura da nota:** uma IA local (RapidOCR) lê valor, data e CNPJ da foto no próprio computador.
 - **Livro-caixa do mês:** em PDF ou CSV, para o contador.
+- **Código da nota:** lê o QR code ou o código de barras e identifica quem emitiu, o número e o uso repetido da mesma nota. Não consulta a Receita.
+- **Banco:** compara o extrato OFX com o que foi declarado e mostra o que ficou de fora.
 - **Correção:** entra como novo registro. O original continua visível.
 - **Pontos para conferir:** compra repetida, mesma nota usada duas vezes, valor diferente da nota, sem nota, fora do padrão ou declarada com atraso.
 
@@ -28,7 +30,9 @@ Em um computador novo: abra o arquivo mais recente do caixa e entre com a sua se
 | Refazer lançamentos que o outro sócio já recebeu | O computador do outro acusa duas versões |
 | Refazer lançamentos que ninguém recebeu ainda | **Não é detectado** |
 | Apagar o banco inteiro | Os dados voltam do arquivo do outro sócio, até a última troca |
-| Não declarar uma compra | **Não é detectado.** Exige comparar com o extrato do banco |
+| Não declarar uma compra paga pela conta do banco | Aparece em Banco, quando o extrato OFX é importado |
+| Não declarar uma compra paga em dinheiro vivo ou por outra conta | **Não é detectado** |
+| Alterar o arquivo OFX antes de importar | **Não é detectado.** Baixem o extrato direto do banco, de preferência cada sócio na sua vez |
 | Esquecer a senha | **Não há recuperação** |
 
 Os dados ficam em `%LOCALAPPDATA%\CaixaAJ`, sem criptografia: quem usa o mesmo usuário do Windows consegue ler. Os arquivos `.ajcaixa` também podem ser lidos por quem os receber.
@@ -61,6 +65,7 @@ A cada envio ao GitHub, o fluxo em `.github/workflows/exe.yml` testa, gera e tes
 - `app/livro.py`: registros, assinaturas, verificação e troca entre sócios
 - `app/leitor.py`: leitura da nota
 - `app/conferencia.py`: regras dos avisos
+- `app/extrato.py`: extrato do banco
 - `app/relatorio.py`: livro-caixa mensal
 - `app/documentos.py`: CPF e CNPJ
 - `app/web/`: telas

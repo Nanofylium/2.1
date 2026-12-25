@@ -6,8 +6,14 @@
 | [ONNX Runtime](https://onnxruntime.ai) | Executa os modelos | MIT |
 | [pywebview](https://pywebview.flowrl.com) | Janela do programa | BSD-3-Clause |
 | [cryptography](https://github.com/pyca/cryptography) | Assinaturas e senhas | Apache-2.0 ou BSD-3-Clause |
+| [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) | Lê o QR code e o código de barras da nota | Apache-2.0 |
+| [ofxparse](https://github.com/jseutter/ofxparse) | Lê o extrato do banco em OFX | MIT |
 | [ReportLab](https://www.reportlab.com/opensource/) | Livro-caixa em PDF | BSD-3-Clause |
 | Pillow e NumPy | Tratamento das fotos | MIT-CMU e BSD-3-Clause |
 | Barlow e Barlow Condensed | Letras | OFL-1.1, em `app/web/fontes/LICENSE-OFL.txt` |
+
+O texto completo das licenças, inclusive das dependências indiretas, vai dentro do `.exe`, em Sócios, "Licenças dos projetos usados".
+
+Por escolha, o projeto não usa bibliotecas Python GPL, que obrigariam a distribuir o programa inteiro sob a mesma licença. O ofxtools ficou de fora por isso.
 
 O logotipo pertence à AJ Serviços de Construção.
