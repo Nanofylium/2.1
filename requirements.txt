@@ -1,0 +1,6 @@
+cryptography==51.0.1
+numpy==2.5.5
+onnxruntime==1.32.0
+pillow==13.0.0
+pywebview==6.2.1
+rapidocr==3.10.1

@@ -1,0 +1,8 @@
+__pycache__/
+.pytest_cache/
+build/
+dist/
+*.spec
+# dados do caixa nunca entram no repositório
+*.ajcaixa
+*.db

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Caixa AJ</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="estilo.css"></head><body>
+<div class="porta" id="porta"><div class="faixa"><img src="logo.jpg" alt="AJ Serviços de Construção"></div><div class="miolo">
+<div id="p-entrar" hidden><h1>Entrar no caixa</h1><form id="f-entrar"><label>Sócio<select id="l-socio"></select></label><label>Senha<input type="password" id="l-senha" autocomplete="off"></label><p class="err" id="l-err" role="alert"></p><div><button class="pri">Entrar</button></div></form></div>
+<div id="p-criar" hidden><h1 id="k-titulo"></h1><p class="soft">Ninguém consegue recuperar a sua senha. Guarde-a em lugar seguro.</p><form id="f-criar"><label>Seu nome<input id="k-nome" maxlength="60" autocomplete="off"></label><label>Senha<input type="password" id="k-senha" autocomplete="new-password"><small>Pelo menos 10 caracteres.</small></label><label>Repita a senha<input type="password" id="k-senha2" autocomplete="new-password"></label><p class="err" id="k-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Criar acesso</button><button type="button" id="k-volta" hidden>Voltar</button></div></form></div>
+<div class="sep"><p class="soft" id="p-dica"></p><div class="act" style="margin:0"><button id="p-imp">Abrir arquivo do caixa</button><button id="p-novo" hidden>Cadastrar o segundo sócio</button></div></div>
+</div></div>
+<div class="app" id="app" hidden>
+<aside><img alt="AJ Serviços de Construção" src="logo.jpg">
+<nav><a href="#caixa">Caixa</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#socios">Sócios</a></nav>
+<div class="who"><p class="soft" style="margin:0 0 8px">Sócio: <b id="nome"></b></p><button id="b-sair">Sair</button></div></aside>
+<main>
+<p class="bad" id="faixa-falha" role="alert" hidden></p>
+<section id="v-caixa">
+ <div class="cash"><h1 style="font-size:26px">Saldo em caixa</h1><div class="big" id="saldo"></div><div class="flow" id="flow"></div>
+ <div class="act"><a class="btn" href="#compra">Declarar compra</a><a class="btn" href="#entrada">Registrar entrada</a></div></div>
+ <div class="two"><div><h2>Últimos lançamentos</h2><div id="ult"></div></div><div><h2>Pontos para conferir</h2><div id="alertas"></div><h2 style="margin-top:30px">Compras por sócio</h2><div id="porsocio"></div></div></div>
+</section>
+<section id="v-entrada" hidden><h1>Registrar entrada</h1><p class="soft">Dinheiro que a empresa recebeu. O valor soma no saldo.</p>
+ <form id="fe" novalidate>
+ <label class="w">Valor recebido (R$)<input class="val" id="e-valor" inputmode="decimal" placeholder="0,00"></label>
+ <label class="w">Empresa que pagou<input id="e-quem" list="empresas"></label><datalist id="empresas"></datalist>
+ <label>Data do recebimento<input type="date" id="e-data"></label>
+ <label>Forma de recebimento<select id="e-forma"><option>Pix</option><option>Transferência</option><option>Boleto</option><option>Dinheiro</option><option>Cheque</option></select></label>
+ <label class="w">Obra ou serviço<input id="e-obra" list="obras"></label>
+ <p class="err w" id="e-err" role="alert"></p><div class="w"><button class="pri">Registrar entrada</button></div></form></section>
+<section id="v-compra" hidden><h1>Declarar compra</h1><p class="soft">O valor é baixado do saldo assim que você registra.</p>
+ <form id="fc" novalidate>
+ <label class="w">Valor da compra (R$)<input class="val" id="c-valor" inputmode="decimal" placeholder="0,00"><small id="c-depois"></small></label>
+ <label>Fornecedor<input id="c-quem" list="forn"></label><datalist id="forn"></datalist>
+ <label>Obra<input id="c-obra" list="obras"></label><datalist id="obras"></datalist>
+ <label>Data da compra<input type="date" id="c-data"></label>
+ <label>Forma de pagamento<select id="c-forma"><option>Pix</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Dinheiro</option><option>Boleto</option></select></label>
+ <label class="w">O que foi comprado<input id="c-desc"></label>
+ <label class="w">Foto da nota fiscal<input type="file" id="c-nota" accept="image/jpeg,image/png,image/webp"><small id="c-lido">Sem a foto, a compra é registrada, mas fica marcada para conferir.</small></label><img id="c-prev" class="w" alt="Foto da nota escolhida" hidden>
+ <p class="err w" id="c-err" role="alert"></p><div class="w"><button class="pri">Declarar compra</button></div></form></section>
+<section id="v-historico" hidden><h1>Histórico</h1><p class="soft">Nenhum lançamento pode ser editado ou apagado. Uma correção entra como novo lançamento, e o original continua aqui.</p>
+ <div id="integ" role="status"></div>
+ <div class="bar"><button id="b-ver">Verificar histórico</button></div>
+ <div class="bar"><label>Buscar<input id="h-q" type="search" placeholder="Fornecedor, empresa, obra"></label><label>Mostrar<select id="h-t"><option value="">Tudo</option><option value="entrada">Entradas</option><option value="compra">Compras</option><option value="correcao">Correções</option></select></label><label>Sócio<select id="h-s"><option value="">Os dois</option></select></label></div>
+ <div id="lista"></div></section>
+<section id="v-socios" hidden><h1>Sócios</h1><p class="soft">Cada computador guarda o histórico completo. Troque o arquivo do caixa com o outro sócio para os dois verem os mesmos lançamentos.</p>
+ <div id="s-lista"></div>
+ <div class="sep"><h2>Pasta compartilhada</h2><p class="soft" id="s-pasta"></p><div class="act" style="margin:0"><button class="pri" id="b-sinc">Atualizar agora</button><button id="b-pasta">Escolher pasta</button></div></div>
+ <div class="sep"><h2>Enviar por arquivo</h2><p class="soft">Salve o arquivo e mande ao outro sócio. Ele contém os lançamentos e as fotos das notas: envie só para ele.</p><div class="act" style="margin:0"><button id="b-exp">Salvar arquivo</button><button id="b-imp">Abrir arquivo recebido</button></div></div>
+ <div class="sep"><h2>Ocorrências</h2><div id="s-inc"></div></div></section>
+</main></div>
+<dialog id="dlg"><h2>Corrigir lançamento</h2><p class="soft" id="d-info"></p><form id="fd" novalidate><label>Valor correto (R$)<input id="d-valor" inputmode="decimal"><small>Use 0 para anular o lançamento.</small></label><label>Motivo da correção<input id="d-motivo"></label><p class="err" id="d-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Registrar correção</button><button type="button" id="d-x">Cancelar</button></div></form></dialog>
+<div id="toast" role="status" hidden></div>
+<dialog id="dc"><h2>Confirmar o outro sócio</h2><p>Este arquivo traz um sócio que este computador ainda não conhece. Ligue para ele e compare o código.</p><div id="dc-lista"></div><p class="soft">Se o código for diferente, cancele.</p><div class="act" style="margin:0"><button class="pri" id="dc-ok">O código é igual</button><button id="dc-x">Cancelar</button></div></dialog>
+<dialog id="df" style="width:min(820px,calc(100vw - 32px))"><img class="foto" id="df-img" alt="Foto da nota fiscal"><button id="df-x">Fechar</button></dialog>
+<script src="tela.js"></script></body></html>

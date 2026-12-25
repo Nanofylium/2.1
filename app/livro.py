@@ -1,0 +1,486 @@
+"""Livro-caixa que só aceita registros novos.
+
+Cada sócio assina seus registros com uma chave própria (Ed25519), protegida pela
+senha dele. Cada computador mantém uma corrente: todo registro guarda o resumo
+do anterior. Assim, mudar, apagar no meio ou inserir algo quebra a verificação,
+e ninguém consegue assinar um registro em nome do outro sócio.
+"""
+import base64
+import gzip
+import hashlib
+import io
+import json
+import os
+import re
+import sqlite3
+import threading
+import uuid
+from datetime import date, datetime, timezone
+
+from cryptography.exceptions import InvalidSignature, InvalidTag
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+
+MAX_SOCIOS = 2
+SENHA_MINIMA = 10
+VALOR_MAXIMO = 10**11  # centavos
+PACOTE_MAXIMO = 512 * 1024 * 1024
+FOTO_MAXIMA = 5 * 1024 * 1024
+INICIO = "inicio"
+
+
+class Erro(Exception):
+    """Erro com mensagem pronta para mostrar ao sócio."""
+
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS registros(
+  hash TEXT PRIMARY KEY, corrente TEXT NOT NULL, n INTEGER NOT NULL,
+  corpo TEXT NOT NULL, assinatura TEXT NOT NULL, UNIQUE(corrente, n));
+CREATE TABLE IF NOT EXISTS fotos(hash TEXT PRIMARY KEY, dados BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS incidentes(id INTEGER PRIMARY KEY, em TEXT NOT NULL, texto TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS config(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+"""
+for _t in ("registros", "fotos", "incidentes"):
+    for _op in ("UPDATE", "DELETE"):
+        ESQUEMA += (
+            f"CREATE TRIGGER IF NOT EXISTS {_t}_{_op.lower()} BEFORE {_op} ON {_t} "
+            "BEGIN SELECT RAISE(ABORT, 'registro permanente'); END;\n"
+        )
+
+
+def _json(obj):
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def _b64(b):
+    return base64.b64encode(b).decode()
+
+
+def _agora():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def _chave_da_senha(senha, sal):
+    return Scrypt(salt=sal, length=32, n=2**16, r=8, p=1).derive(senha.encode())
+
+
+def codigo(pub):
+    """Código curto que os sócios comparam entre si ao se conectar."""
+    h = _sha(bytes.fromhex(pub)).upper()
+    return "-".join(h[i:i + 4] for i in range(0, 16, 4))
+
+
+def _texto(d, campo, nome, limite=200, obrigatorio=True):
+    v = d.get(campo, "")
+    if not isinstance(v, str) or len(v) > limite:
+        raise Erro(f"Campo inválido: {nome}.")
+    v = v.strip()
+    if obrigatorio and not v:
+        raise Erro(f"Preencha: {nome}.")
+    return v
+
+
+def _data(d):
+    v = d.get("data")
+    try:
+        if not isinstance(v, str) or date.fromisoformat(v).isoformat() != v:
+            raise ValueError
+    except ValueError:
+        raise Erro("Informe uma data válida.") from None
+    return v
+
+
+def _valor(d, minimo):
+    v = d.get("valor")
+    if type(v) is not int or not minimo <= v <= VALOR_MAXIMO:
+        raise Erro("Informe um valor maior que zero." if minimo else "Informe o valor correto.")
+    return v
+
+
+def _hash_valido(v):
+    return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
+
+
+def _lido(v):
+    """O que a leitura da nota encontrou, para o outro sócio também conferir."""
+    if v is None:
+        return None
+    ok = (
+        isinstance(v, dict)
+        and set(v) == {"valores", "data", "cnpj"}
+        and isinstance(v["valores"], list)
+        and len(v["valores"]) <= 200
+        and all(type(x) is int and 0 <= x <= VALOR_MAXIMO for x in v["valores"])
+        and all(isinstance(v[c], str) and len(v[c]) <= 20 for c in ("data", "cnpj"))
+    )
+    if not ok:
+        raise Erro("Leitura da nota inválida.")
+    return v
+
+
+def limpar(tipo, d):
+    """Valida e normaliza os dados. Vale para a tela e para arquivos recebidos."""
+    if not isinstance(d, dict):
+        raise Erro("Registro inválido.")
+    if tipo == "entrada":
+        return {
+            "valor": _valor(d, 1), "data": _data(d),
+            "quem": _texto(d, "quem", "empresa que pagou"),
+            "obra": _texto(d, "obra", "obra ou serviço"),
+            "forma": _texto(d, "forma", "forma de recebimento", 40),
+        }
+    if tipo == "compra":
+        nota = d.get("nota") or ""
+        if nota and not _hash_valido(nota):
+            raise Erro("Foto da nota inválida.")
+        return {
+            "valor": _valor(d, 1), "data": _data(d),
+            "quem": _texto(d, "quem", "fornecedor"),
+            "obra": _texto(d, "obra", "obra"),
+            "forma": _texto(d, "forma", "forma de pagamento", 40),
+            "desc": _texto(d, "desc", "o que foi comprado", 500),
+            "nota": nota, "lido": _lido(d.get("lido")) if nota else None,
+        }
+    if tipo == "correcao":
+        if not _hash_valido(d.get("ref")):
+            raise Erro("Lançamento não encontrado.")
+        return {"valor": _valor(d, 0), "ref": d["ref"], "motivo": _texto(d, "motivo", "motivo", 500)}
+    if tipo == "socio":
+        cofre = d.get("cofre")
+        if not isinstance(cofre, dict) or set(cofre) != {"sal", "nonce", "chave"}:
+            raise Erro("Registro de sócio inválido.")
+        if not all(isinstance(x, str) and re.fullmatch(r"[0-9a-f]{24,128}", x) for x in cofre.values()):
+            raise Erro("Registro de sócio inválido.")
+        return {"empresa": _texto(d, "empresa", "empresa", 64), "nome": _texto(d, "nome", "nome", 60), "cofre": cofre}
+    if tipo == "aparelho":
+        return {"empresa": _texto(d, "empresa", "empresa", 64)}
+    raise Erro("Tipo de registro desconhecido.")
+
+
+CAMPOS = {"corrente", "n", "anterior", "em", "socio", "tipo", "dados"}
+
+
+def abrir_registro(corpo, assinatura):
+    """Confere forma, conteúdo e assinatura de um registro isolado."""
+    try:
+        r = json.loads(corpo)
+        assert isinstance(r, dict) and set(r) == CAMPOS and _json(r) == corpo
+        assert isinstance(r["corrente"], str) and re.fullmatch(r"[0-9a-f]{32}", r["corrente"])
+        assert type(r["n"]) is int and r["n"] >= 1
+        assert datetime.fromisoformat(r["em"]).utcoffset() is not None
+        assert _hash_valido(r["socio"])
+        assert limpar(r["tipo"], r["dados"]) == r["dados"]
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(r["socio"])).verify(
+            bytes.fromhex(assinatura), corpo.encode())
+    except (AssertionError, ValueError, TypeError, KeyError, RecursionError, InvalidSignature):
+        raise Erro("Registro inválido ou com assinatura falsa.") from None
+    r["hash"] = _sha(corpo.encode())
+    return r
+
+
+class Livro:
+    def __init__(self, caminho):
+        os.makedirs(os.path.dirname(os.path.abspath(caminho)), exist_ok=True)
+        self.trava = threading.RLock()
+        self.db = sqlite3.connect(caminho, check_same_thread=False, isolation_level=None)
+        self.db.execute("PRAGMA synchronous=FULL")
+        self.db.executescript(ESQUEMA)
+        self.chave = None
+        self.eu = None
+
+    # ---------- base ----------
+    def _config(self, chave, padrao=None):
+        l = self.db.execute("SELECT valor FROM config WHERE chave=?", (chave,)).fetchone()
+        return l[0] if l else padrao
+
+    def _gravar_config(self, chave, valor):
+        self.db.execute("INSERT INTO config VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor", (chave, valor))
+
+    def _transacao(self):
+        return _Transacao(self)
+
+    def incidente(self, texto):
+        self.db.execute("INSERT OR IGNORE INTO incidentes(em,texto) VALUES(?,?)", (_agora(), texto))
+
+    def incidentes(self):
+        return [{"em": a, "texto": b} for a, b in self.db.execute("SELECT em,texto FROM incidentes ORDER BY id DESC")]
+
+    def _linhas(self):
+        return self.db.execute("SELECT hash,corrente,n,corpo,assinatura FROM registros ORDER BY corrente,n").fetchall()
+
+    def _lidos(self):
+        """Registros sem refazer a verificação, em ordem de gravação."""
+        regs = []
+        for h, _, _, corpo, _ in self._linhas():
+            r = json.loads(corpo)
+            r["hash"] = h
+            regs.append(r)
+        return sorted(regs, key=lambda r: (r["em"], r["corrente"], r["n"]))
+
+    # ---------- sócios ----------
+    def socios(self):
+        with self.trava:
+            return {r["socio"]: {"id": r["socio"], "nome": r["dados"]["nome"], "codigo": codigo(r["socio"])}
+                    for r in self._lidos() if r["tipo"] == "socio"}
+
+    def empresa(self):
+        return self._config("empresa")
+
+    def criar_socio(self, nome, senha):
+        with self.trava:
+            atuais = self.socios()
+            nome = _texto({"n": nome}, "n", "nome", 60)
+            if len(atuais) >= MAX_SOCIOS:
+                raise Erro("Os dois sócios já estão cadastrados.")
+            if any(s["nome"].casefold() == nome.casefold() for s in atuais.values()):
+                raise Erro("Já existe um sócio com esse nome.")
+            if not isinstance(senha, str) or len(senha) < SENHA_MINIMA:
+                raise Erro(f"Use uma senha com pelo menos {SENHA_MINIMA} caracteres.")
+            chave = Ed25519PrivateKey.generate()
+            pub = chave.public_key().public_bytes_raw().hex()
+            sal, nonce = os.urandom(16), os.urandom(12)
+            cofre = AESGCM(_chave_da_senha(senha, sal)).encrypt(nonce, chave.private_bytes_raw(), pub.encode())
+            with self._transacao():
+                empresa = self.empresa() or uuid.uuid4().hex
+                self._gravar_config("empresa", empresa)
+                self.chave, self.eu = chave, pub
+                self._gravar_config("corrente:" + pub, uuid.uuid4().hex)
+                self._acrescentar("socio", {"empresa": empresa, "nome": nome, "cofre": {
+                    "sal": sal.hex(), "nonce": nonce.hex(), "chave": cofre.hex()}})
+
+    def entrar(self, pub, senha):
+        with self.trava:
+            reg = next((r for r in self._lidos() if r["tipo"] == "socio" and r["socio"] == pub), None)
+            if not reg:
+                raise Erro("Sócio não encontrado.")
+            c = {k: bytes.fromhex(v) for k, v in reg["dados"]["cofre"].items()}
+            try:
+                bruta = AESGCM(_chave_da_senha(str(senha), c["sal"])).decrypt(c["nonce"], c["chave"], pub.encode())
+            except InvalidTag:
+                raise Erro("Senha incorreta.") from None
+            self.chave, self.eu = Ed25519PrivateKey.from_private_bytes(bruta), pub
+            if not self._config("corrente:" + pub):
+                with self._transacao():
+                    self._gravar_config("corrente:" + pub, uuid.uuid4().hex)
+                    self._acrescentar("aparelho", {"empresa": self.empresa()})
+
+    def sair(self):
+        self.chave = self.eu = None
+
+    # ---------- gravação ----------
+    def _acrescentar(self, tipo, dados):
+        if not self.chave:
+            raise Erro("Entre com a sua senha.")
+        dados = limpar(tipo, dados)
+        corrente = self._config("corrente:" + self.eu)
+        ult = self.db.execute("SELECT n,hash,corpo FROM registros WHERE corrente=? ORDER BY n DESC LIMIT 1", (corrente,)).fetchone()
+        n, anterior, em = 1, INICIO, _agora()
+        if ult:
+            n, anterior = ult[0] + 1, ult[1]
+            em = max(em, json.loads(ult[2])["em"])  # atrasar o relógio não muda a ordem
+        corpo = _json({"corrente": corrente, "n": n, "anterior": anterior, "em": em,
+                       "socio": self.eu, "tipo": tipo, "dados": dados})
+        h = _sha(corpo.encode())
+        self.db.execute("INSERT INTO registros VALUES(?,?,?,?,?)", (h, corrente, n, corpo, self.chave.sign(corpo.encode()).hex()))
+        self._gravar_config("topo:" + corrente, f"{n}:{h}")
+        return h
+
+    def registrar(self, tipo, dados):
+        if tipo not in ("entrada", "compra", "correcao"):
+            raise Erro("Tipo de registro desconhecido.")
+        with self.trava, self._transacao():
+            limpo = limpar(tipo, dados)
+            if tipo != "correcao" and limpo["data"] > date.today().isoformat():
+                raise Erro("A data não pode ser no futuro.")
+            if tipo == "compra" and limpo["nota"] and self.foto(limpo["nota"]) is None:
+                raise Erro("Foto da nota não encontrada.")
+            if tipo == "correcao":
+                alvo = next((x for x in self.lancamentos() if x["hash"] == limpo["ref"] and x["tipo"] != "correcao"), None)
+                if not alvo:
+                    raise Erro("Lançamento não encontrado.")
+                if alvo["atual"] == limpo["valor"]:
+                    raise Erro("Esse já é o valor atual.")
+            return self._acrescentar(tipo, limpo)
+
+    def guardar_foto(self, dados):
+        h = _sha(dados)
+        with self.trava:
+            self.db.execute("INSERT OR IGNORE INTO fotos VALUES(?,?)", (h, dados))
+        return h
+
+    def foto(self, h):
+        l = self.db.execute("SELECT dados FROM fotos WHERE hash=?", (h,)).fetchone()
+        return l[0] if l else None
+
+    # ---------- leitura ----------
+    def lancamentos(self):
+        """Lançamentos em ordem, com o valor atual depois das correções."""
+        with self.trava:
+            nomes = self.socios()
+            lista, por_hash = [], {}
+            for r in self._lidos():
+                if r["tipo"] not in ("entrada", "compra", "correcao"):
+                    continue
+                x = {**r["dados"], "hash": r["hash"], "tipo": r["tipo"], "em": r["em"], "socio_id": r["socio"],
+                     "socio": nomes.get(r["socio"], {}).get("nome", "?"), "num": len(lista) + 1}
+                x["atual"] = x["valor"]
+                lista.append(x)
+                por_hash[x["hash"]] = x
+            for x in lista:
+                if x["tipo"] == "correcao":
+                    alvo = por_hash.get(x["ref"])
+                    if alvo and alvo["tipo"] != "correcao":
+                        alvo["atual"] = x["valor"]
+                        x["ref_num"], x["ref_quem"] = alvo["num"], alvo["quem"]
+            return lista
+
+    # ---------- verificação ----------
+    def verificar(self):
+        """Refaz toda a conferência. Lista vazia significa livro íntegro."""
+        with self.trava:
+            falhas, pos, conhecidos = [], {}, set(self.socios())
+            for h, corrente, n, corpo, ass in self._linhas():
+                try:
+                    r = abrir_registro(corpo, ass)
+                except Erro:
+                    falhas.append(f"O registro {n} de uma das correntes foi alterado.")
+                    pos[corrente] = (n, h, None)
+                    continue
+                pn, ph, ps = pos.get(corrente, (0, INICIO, r["socio"]))
+                if r["hash"] != h or r["n"] != n or r["corrente"] != corrente:
+                    falhas.append(f"O registro {n} não corresponde ao seu selo.")
+                elif n != pn + 1 or r["anterior"] != ph:
+                    falhas.append(f"Falta um registro antes do registro {n} de uma das correntes.")
+                elif r["socio"] not in conhecidos or (ps and r["socio"] != ps):
+                    falhas.append(f"O registro {n} não pertence a um sócio cadastrado.")
+                if r["tipo"] == "compra" and r["dados"]["nota"] and self.foto(r["dados"]["nota"]) is None:
+                    falhas.append(f"A foto da nota do registro {n} sumiu.")
+                pos[corrente] = (n, h, r["socio"])
+            for ch, topo in self.db.execute("SELECT chave,valor FROM config WHERE chave LIKE 'topo:%'"):
+                n, h = topo.split(":")
+                if pos.get(ch[5:], (0, "", None))[0] < int(n):
+                    falhas.append("Os registros mais recentes de uma das correntes foram apagados.")
+            for h, dados in self.db.execute("SELECT hash,dados FROM fotos"):
+                if _sha(dados) != h:
+                    falhas.append("Uma foto de nota foi alterada.")
+            return falhas
+
+    # ---------- troca entre os sócios ----------
+    def exportar(self):
+        with self.trava:
+            if self.verificar():
+                raise Erro("O histórico está adulterado e não pode ser enviado.")
+            regs = [{"corpo": c, "assinatura": a} for _, _, _, c, a in self._linhas()]
+            if not regs:
+                raise Erro("Ainda não há nada para enviar.")
+            fotos = {}
+            for r in regs:
+                nota = json.loads(r["corpo"])["dados"].get("nota")
+                if nota:
+                    fotos[nota] = _b64(self.foto(nota))
+            return gzip.compress(_json({"formato": 1, "empresa": self.empresa(), "registros": regs, "fotos": fotos}).encode(), mtime=0)
+
+    @staticmethod
+    def _abrir_pacote(bruto):
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(bruto)) as g:
+                texto = g.read(PACOTE_MAXIMO + 1)
+            if len(texto) > PACOTE_MAXIMO:
+                raise Erro("O arquivo é grande demais.")
+            p = json.loads(texto)
+            if p["formato"] != 1 or not isinstance(p["empresa"], str) or not isinstance(p["fotos"], dict):
+                raise ValueError
+            regs = [(r["corpo"], r["assinatura"]) for r in p["registros"]]
+            if not regs or not all(isinstance(a, str) and isinstance(b, str) for a, b in regs):
+                raise ValueError
+            return p["empresa"], regs, p["fotos"]
+        except (OSError, EOFError, ValueError, KeyError, TypeError, RecursionError, __import__("zlib").error):
+            raise Erro("Este não é um arquivo válido do Caixa AJ.") from None
+
+    def importar(self, bruto, confirmar=False):
+        """Junta os registros do outro sócio. Nada que já existe é trocado."""
+        empresa, regs, fotos = self._abrir_pacote(bruto)
+        abertos = [(abrir_registro(c, a), c, a) for c, a in regs]
+        with self.trava:
+            if self.verificar():
+                raise Erro("O histórico deste computador está adulterado. Importação bloqueada.")
+            if self.empresa() and self.empresa() != empresa:
+                raise Erro("Este arquivo pertence a outro caixa.")
+            atuais = self.socios()
+            novos = {}
+            for r, _, _ in abertos:
+                if r["tipo"] in ("socio", "aparelho") and r["dados"]["empresa"] != empresa:
+                    raise Erro("Este arquivo mistura caixas diferentes.")
+                if r["tipo"] == "socio" and r["socio"] not in atuais:
+                    novos[r["socio"]] = {"id": r["socio"], "nome": r["dados"]["nome"], "codigo": codigo(r["socio"])}
+            if len(atuais) + len(novos) > MAX_SOCIOS:
+                raise Erro("O arquivo traz um sócio desconhecido, e os dois sócios já estão cadastrados.")
+            conhecidos = set(atuais) | set(novos)
+
+            correntes = {}
+            for item in abertos:
+                correntes.setdefault(item[0]["corrente"], []).append(item)
+            minhas = {v for k, v in self.db.execute("SELECT chave,valor FROM config WHERE chave LIKE 'corrente:%'")}
+            incluir, avisos = [], []
+            for corrente, itens in correntes.items():
+                itens.sort(key=lambda i: i[0]["n"])
+                anterior, dono = INICIO, itens[0][0]["socio"]
+                for i, (r, _, _) in enumerate(itens, 1):
+                    primeiro_ok = (r["tipo"] in ("socio", "aparelho")) == (i == 1)
+                    if r["n"] != i or r["anterior"] != anterior or r["socio"] != dono or dono not in conhecidos or not primeiro_ok:
+                        raise Erro("O arquivo foi adulterado: a sequência de registros está quebrada.")
+                    anterior = r["hash"]
+                locais = dict(self.db.execute("SELECT n,hash FROM registros WHERE corrente=?", (corrente,)))
+                if any(r["n"] in locais and locais[r["n"]] != r["hash"] for r, _, _ in itens):
+                    nome = (atuais.get(dono) or novos[dono])["nome"]
+                    texto = f"{nome} tem duas versões diferentes do mesmo histórico. Alguém refez lançamentos já enviados."
+                    self.incidente(texto)
+                    raise Erro(texto)
+                extras = [i for i in itens if i[0]["n"] not in locais]
+                if extras and corrente in minhas:
+                    avisos.append(f"Faltavam {len(extras)} registros deste computador, que foram recuperados do arquivo.")
+                incluir += extras
+
+            if novos and not confirmar:
+                return {"confirmar": list(novos.values())}
+            guardar = {}
+            for r, _, _ in incluir:
+                nota = r["dados"].get("nota")
+                if nota and self.foto(nota) is None:
+                    try:
+                        dados = base64.b64decode(fotos[nota], validate=True)
+                    except (KeyError, ValueError, TypeError):
+                        raise Erro("Falta no arquivo a foto de uma nota.") from None
+                    if _sha(dados) != nota or len(dados) > FOTO_MAXIMA:
+                        raise Erro("Uma foto do arquivo foi adulterada.")
+                    guardar[nota] = dados
+            with self._transacao():
+                self._gravar_config("empresa", empresa)
+                for h, dados in guardar.items():
+                    self.db.execute("INSERT INTO fotos VALUES(?,?)", (h, dados))
+                for r, corpo, ass in incluir:
+                    self.db.execute("INSERT INTO registros VALUES(?,?,?,?,?)", (r["hash"], r["corrente"], r["n"], corpo, ass))
+                    self._gravar_config("topo:" + r["corrente"], f"{r['n']}:{r['hash']}")
+                for a in avisos:
+                    self.incidente(a)
+            return {"novos": sum(r["tipo"] in ("entrada", "compra", "correcao") for r, _, _ in incluir), "avisos": avisos}
+
+
+class _Transacao:
+    def __init__(self, livro):
+        self.l = livro
+
+    def __enter__(self):
+        self.antes = (self.l.chave, self.l.eu)
+        self.l.db.execute("BEGIN IMMEDIATE")
+
+    def __exit__(self, tipo, *_):
+        self.l.db.execute("ROLLBACK" if tipo else "COMMIT")
+        if tipo:
+            self.l.chave, self.l.eu = self.antes

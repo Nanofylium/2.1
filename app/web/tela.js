@@ -1,0 +1,329 @@
+'use strict';
+const $ = i => document.getElementById(i);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';');
+const R = c => (c / 100).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
+const D = d => d.split('-').reverse().join('/');
+const quando = iso => new Date(iso).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'});
+const hoje = () => {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+// "1.234,56", "1234,56" e "1234.56" viram centavos; qualquer outra coisa é inválida
+const cent = t => {
+  t = t.replace(/R\$|\s/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(t * 100) : NaN;
+};
+const emTexto = c => (c / 100).toLocaleString('pt-BR', {minimumFractionDigits: 2});
+
+let P = null, socios = [], alvo = null, nota = '', leitura = 0, lendo = false;
+
+async function api(nome, ...a) {
+  const r = await window.pywebview.api[nome](...a);
+  if (!r.ok) throw new Error(r.erro);
+  return r.dados;
+}
+
+let tt;
+function toast(m) {
+  $('toast').textContent = m;
+  $('toast').hidden = false;
+  clearTimeout(tt);
+  tt = setTimeout(() => { $('toast').hidden = true; }, 5000);
+}
+
+// Uma ação por vez: evita declarar duas vezes com clique duplo
+let ocupado = false;
+async function agir(f, err) {
+  if (ocupado) return;
+  ocupado = true;
+  document.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  if (err) $(err).textContent = '';
+  try { await f(); }
+  catch (e) { err ? $(err).textContent = e.message : toast(e.message); }
+  finally {
+    ocupado = false;
+    document.querySelectorAll('button').forEach(b => { b.disabled = false; });
+  }
+}
+
+/* ---------- porta ---------- */
+async function porta(criar) {
+  const i = await api('inicio');
+  socios = i.socios;
+  $('app').hidden = true;
+  $('porta').hidden = false;
+  criar = criar || !socios.length;
+  $('p-entrar').hidden = criar;
+  $('p-criar').hidden = !criar;
+  $('k-volta').hidden = !socios.length;
+  $('k-titulo').textContent = socios.length ? 'Segundo sócio' : 'Criar o caixa';
+  $('p-novo').hidden = criar || !i.podeCriar;
+  $('p-dica').textContent = socios.length ? 'Recebeu o arquivo do outro sócio?' : 'O outro sócio já usa o programa? Peça o arquivo dele e abra aqui antes de criar o seu acesso.';
+  $('l-socio').innerHTML = socios.map(s => `<option value="${esc(s.id)}">${esc(s.nome)}</option>`).join('');
+  document.body.dataset.pronto = 'login';
+}
+async function abrir() {
+  $('porta').hidden = true;
+  $('app').hidden = false;
+  document.body.dataset.pronto = 'caixa';
+  location.hash = 'caixa';
+  await pinta();
+  if (P.pasta) await sincronizar().catch(e => toast(e.message));
+}
+$('f-entrar').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    const s = $('l-senha').value;
+    $('l-senha').value = '';
+    await api('entrar', $('l-socio').value, s);
+    await abrir();
+  }, 'l-err');
+});
+$('f-criar').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    if ($('k-senha').value !== $('k-senha2').value) throw new Error('As senhas não são iguais.');
+    await api('criar_socio', $('k-nome').value, $('k-senha').value);
+    e.target.reset();
+    await abrir();
+  }, 'k-err');
+});
+$('p-novo').addEventListener('click', () => porta(true));
+$('k-volta').addEventListener('click', () => porta());
+async function sair() {
+  await api('sair');
+  P = null;
+  ['fe', 'fc', 'fd'].forEach(f => $(f).reset());
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  limpaNota();
+  await porta();
+}
+$('b-sair').addEventListener('click', () => agir(sair));
+// Sai sozinho depois de 10 minutos parado
+let parado = Date.now();
+['pointerdown', 'keydown'].forEach(n => addEventListener(n, () => { parado = Date.now(); }));
+setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(sair); }, 15000);
+
+/* ---------- telas ---------- */
+const VISTAS = ['caixa', 'entrada', 'compra', 'historico', 'socios'];
+function rota() {
+  const h = VISTAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'caixa';
+  VISTAS.forEach(v => { $('v-' + v).hidden = v !== h; });
+  document.querySelectorAll('nav a').forEach(a => {
+    const on = a.hash === '#' + h;
+    a.classList.toggle('on', on);
+    on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  });
+  for (const i of ['e-data', 'c-data']) if (!$(i).value) $(i).value = hoje();
+  scrollTo(0, 0);
+}
+addEventListener('hashchange', rota);
+
+function linha(x, completa) {
+  const c = x.tipo === 'correcao', mudou = !c && x.atual !== x.valor;
+  const sinal = c ? '' : x.tipo === 'entrada' ? '+ ' : '− ';
+  const titulo = c ? `Correção do lançamento ${x.ref_num ?? '?'}${x.ref_quem ? ', ' + esc(x.ref_quem) : ''}` : esc(x.quem);
+  const det = [c ? '' : D(x.data), esc(x.socio), esc(x.obra), esc(x.forma)].filter(Boolean).join(', ');
+  let h = `<div class="row"><b>${titulo}</b><span class="v">${mudou ? `<s>${R(x.valor)}</s> ` : ''}${sinal}${R(c ? x.valor : x.atual)}</span><small>${det}</small>`;
+  if (completa) {
+    const desc = c ? 'Motivo: ' + x.motivo : x.desc;
+    h += `<small style="text-align:right">nº ${x.num}</small>${desc ? `<small class="full">${esc(desc)}</small>` : ''}` +
+      `<span class="code">Registrado em ${quando(x.em)}, selo ${x.hash.slice(0, 12)}</span>` +
+      (c ? '' : `<span class="acoes">${x.nota ? `<button data-f="${x.nota}">Ver nota</button>` : ''}<button data-c="${x.hash}" aria-label="Corrigir lançamento ${x.num}">Corrigir</button></span>`);
+  }
+  return h + '</div>';
+}
+
+async function pinta() {
+  P = await api('painel');
+  const i = await api('inicio');
+  socios = i.socios;
+  const L = P.lancamentos, m = Math.max(P.entrou, P.saiu, 1);
+  $('nome').textContent = socios.find(s => s.id === i.eu)?.nome ?? '';
+  $('saldo').textContent = R(P.entrou - P.saiu);
+  $('flow').innerHTML = [['Entrou', P.entrou, ''], ['Saiu em compras', P.saiu, 'out']].map(x =>
+    `<span><div><span>${x[0]}</span><span>${R(x[1])}</span></div><i class="${x[2]}" style="width:${x[1] / m * 100}%"></i></span>`).join('');
+  $('ult').innerHTML = L.slice(-6).reverse().map(x => linha(x)).join('') || '<p class="soft">Nenhum lançamento ainda. Comece registrando uma entrada.</p>';
+  $('alertas').innerHTML = P.alertas.map(a =>
+    `<div class="warn"><b>${esc(a.titulo)}</b>${a.num ? `Lançamento ${a.num}, ${esc(a.quem)}, ${R(a.valor)}, ${esc(a.socio)}. ` : ''}${esc(a.texto)}</div>`).join('') || '<p class="soft">Nada para conferir.</p>';
+  $('porsocio').innerHTML = P.porSocio.map(s => `<div class="row"><b>${esc(s.nome)}</b><span class="v">${R(s.valor)}</span></div>`).join('');
+  const f = P.falhas.length;
+  $('faixa-falha').hidden = !f;
+  $('faixa-falha').textContent = f ? 'O histórico deste computador foi adulterado. Veja os detalhes em Histórico.' : '';
+  $('integ').innerHTML = f ? `<div class="bad"><b>Histórico adulterado.</b><br>${P.falhas.slice(0, 10).map(esc).join('<br>')}</div>`
+    : '<p class="ok"><b>Histórico íntegro.</b> Todos os registros conferem com os selos e as assinaturas.</p>';
+  const sel = $('h-s').value;
+  $('h-s').innerHTML = '<option value="">Os dois</option>' + socios.map(s => `<option value="${esc(s.id)}">${esc(s.nome)}</option>`).join('');
+  $('h-s').value = sel;
+  $('s-lista').innerHTML = socios.map(s => `<div class="row"><b>${esc(s.nome)}${s.id === i.eu ? ' (você)' : ''}</b><span class="lista-codigo">${esc(s.codigo)}</span></div>`).join('') +
+    (socios.length < 2 ? '<p class="soft" style="margin-top:14px">Falta o segundo sócio. Envie o arquivo do caixa para ele, peça que crie o acesso dele e abra aqui o arquivo que ele devolver.</p>' : '');
+  $('s-pasta').textContent = P.pasta ? `Em uso: ${P.pasta}` : 'Se vocês usam a mesma pasta do Google Drive, OneDrive ou rede, escolha-a aqui. O programa troca os lançamentos ao entrar e a cada registro.';
+  $('b-sinc').hidden = !P.pasta;
+  $('s-inc').innerHTML = P.incidentes.map(x => `<div class="warn">${quando(x.em)}: ${esc(x.texto)}</div>`).join('') || '<p class="soft">Nenhuma ocorrência.</p>';
+  const op = (id, v) => { $(id).innerHTML = [...new Set(v.filter(Boolean))].map(x => `<option value="${esc(x)}">`).join(''); };
+  op('empresas', L.filter(x => x.tipo === 'entrada').map(x => x.quem));
+  op('forn', L.filter(x => x.tipo === 'compra').map(x => x.quem));
+  op('obras', L.map(x => x.obra));
+  lista();
+  depois();
+}
+function lista() {
+  if (!P) return;
+  const q = $('h-q').value.toLowerCase(), t = $('h-t').value, s = $('h-s').value;
+  const f = P.lancamentos.filter(x => (!t || x.tipo === t) && (!s || x.socio_id === s) &&
+    [x.quem, x.obra, x.desc, x.motivo, x.ref_quem].join(' ').toLowerCase().includes(q));
+  $('lista').innerHTML = f.reverse().map(x => linha(x, true)).join('') || '<p class="soft">Nenhum lançamento encontrado.</p>';
+}
+for (const i of ['h-q', 'h-t', 'h-s']) $(i).addEventListener('input', lista);
+function depois() {
+  if (!P) return;
+  const v = cent($('c-valor').value), s = P.entrou - P.saiu;
+  $('c-depois').textContent = v > 0 ? `Saldo depois da compra: ${R(s - v)}` : `Saldo atual: ${R(s)}`;
+}
+$('c-valor').addEventListener('input', depois);
+
+/* ---------- registros ---------- */
+function valor(id) {
+  const v = cent($(id).value);
+  if (!(v >= 0)) throw new Error('Informe um valor como 1.250,00.');
+  return v;
+}
+const campos = (p, nomes) => Object.fromEntries(nomes.map(n => [n, $(p + '-' + n).value]));
+async function registrado(msg) {
+  await pinta();
+  location.hash = 'caixa';
+  toast(msg);
+  if (P.pasta) await sincronizar().catch(e => toast('Registrado aqui, mas não enviado: ' + e.message));
+}
+$('fe').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    await api('registrar', 'entrada', {valor: valor('e-valor'), ...campos('e', ['quem', 'data', 'obra', 'forma'])});
+    e.target.reset();
+    await registrado('Entrada registrada. O valor somou no saldo.');
+  }, 'e-err');
+});
+$('fc').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    if (lendo) throw new Error('Aguarde a leitura da nota terminar.');
+    if ($('c-nota').files.length && !nota) throw new Error('A foto da nota não foi aceita. Escolha outra ou remova.');
+    await api('registrar', 'compra', {valor: valor('c-valor'), nota, ...campos('c', ['quem', 'data', 'obra', 'forma', 'desc'])});
+    e.target.reset();
+    limpaNota();
+    await registrado('Compra declarada. O valor foi baixado do saldo.');
+  }, 'c-err');
+});
+
+const DICA = $('c-lido').textContent;
+function limpaNota() {
+  leitura++;
+  lendo = false;
+  nota = '';
+  if ($('c-prev').src) URL.revokeObjectURL($('c-prev').src);
+  $('c-prev').removeAttribute('src');
+  $('c-prev').hidden = true;
+  $('c-lido').textContent = DICA;
+}
+$('c-nota').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  limpaNota();
+  if (!f) return;
+  const minha = leitura;
+  lendo = true;
+  $('c-prev').src = URL.createObjectURL(f);
+  $('c-prev').hidden = false;
+  $('c-lido').textContent = 'Lendo a nota neste computador...';
+  try {
+    const url = await new Promise((ok, no) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result);
+      r.onerror = () => no(new Error('Não consegui abrir a foto.'));
+      r.readAsDataURL(f);
+    });
+    const l = await api('ler_foto', url.slice(url.indexOf(',') + 1));
+    if (minha !== leitura) return;
+    nota = l.nota;
+    const lidos = [];
+    if (l.total) {
+      lidos.push(`valor ${R(l.total)}`);
+      if (!$('c-valor').value) { $('c-valor').value = emTexto(l.total); depois(); }
+    }
+    if (l.data) {
+      lidos.push(`data ${D(l.data)}`);
+      if ($('c-data').value === hoje()) $('c-data').value = l.data;
+    }
+    if (l.cnpj) lidos.push(`CNPJ ${l.cnpj.replace(/(..)(...)(...)(....)(..)/, '$1.$2.$3/$4-$5')}`);
+    $('c-lido').textContent = lidos.length ? `Li na nota: ${lidos.join(', ')}. Confira antes de declarar.` : 'Foto anexada, mas não consegui ler os dados. Preencha à mão.';
+  } catch (x) {
+    if (minha === leitura) $('c-lido').textContent = x.message;
+  } finally {
+    if (minha === leitura) lendo = false;
+  }
+});
+
+$('lista').addEventListener('click', e => {
+  const c = e.target.closest('[data-c]'), f = e.target.closest('[data-f]');
+  if (c) {
+    alvo = P.lancamentos.find(x => x.hash === c.dataset.c);
+    $('d-info').textContent = `Lançamento ${alvo.num}: ${alvo.quem}, ${R(alvo.atual)}`;
+    $('fd').reset();
+    $('d-err').textContent = '';
+    $('dlg').showModal();
+  }
+  if (f) agir(async () => { $('df-img').src = await api('foto', f.dataset.f); $('df').showModal(); });
+});
+$('d-x').addEventListener('click', () => $('dlg').close());
+$('df-x').addEventListener('click', () => $('df').close());
+$('fd').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    await api('registrar', 'correcao', {ref: alvo.hash, valor: valor('d-valor'), motivo: $('d-motivo').value});
+    $('dlg').close();
+    await pinta();
+    toast('Correção registrada. O original continua no histórico.');
+    if (P.pasta) await sincronizar().catch(x => toast('Registrado aqui, mas não enviado: ' + x.message));
+  }, 'd-err');
+});
+$('b-ver').addEventListener('click', () => agir(async () => { await pinta(); toast('Verificação concluída.'); }));
+
+/* ---------- troca entre sócios ---------- */
+let aoConfirmar = null;
+function pedeConfirmacao(lista, depoisDe) {
+  aoConfirmar = depoisDe;
+  $('dc-lista').innerHTML = lista.map(s => `<p><b>${esc(s.nome)}</b><br><span class="lista-codigo">${esc(s.codigo)}</span></p>`).join('');
+  $('dc').showModal();
+}
+const resumo = r => [r.novos ? `${r.novos} lançamentos novos recebidos.` : 'Nenhum lançamento novo.', ...(r.avisos || []), ...(r.erros || [])].join(' ');
+async function recebido(r) {
+  if (P) await pinta(); else await porta();
+  toast(resumo(r));
+}
+$('dc-ok').addEventListener('click', () => agir(async () => {
+  $('dc').close();
+  await aoConfirmar(await api('confirmar_importacao'));
+}));
+$('dc-x').addEventListener('click', () => $('dc').close());
+const receber = () => agir(async () => {
+  const r = await api('importar');
+  if (!r) return;
+  r.confirmar ? pedeConfirmacao(r.confirmar, recebido) : await recebido(r);
+});
+$('p-imp').addEventListener('click', receber);
+$('b-imp').addEventListener('click', receber);
+$('b-exp').addEventListener('click', () => agir(async () => { if (await api('exportar')) toast('Arquivo salvo. Envie-o ao outro sócio.'); }));
+async function sincronizar(avisar) {
+  const r = await api('sincronizar');
+  if (r.confirmar) return pedeConfirmacao(r.confirmar, async () => { await sincronizar(true); });
+  await pinta();
+  if (avisar || r.novos || r.erros?.length) toast(resumo(r));
+}
+$('b-sinc').addEventListener('click', () => agir(() => sincronizar(true)));
+$('b-pasta').addEventListener('click', () => agir(async () => { if (await api('escolher_pasta')) { await pinta(); await sincronizar(true); } }));
+
+/* ---------- início ---------- */
+rota();
+const comeca = () => porta().catch(e => toast(e.message));
+window.pywebview?.api?.inicio ? comeca() : addEventListener('pywebviewready', comeca, {once: true});
