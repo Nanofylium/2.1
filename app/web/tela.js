@@ -427,7 +427,7 @@ async function nuvem(confirmar) {
       if (!$('dc').open) pedeConfirmacao(r.confirmar, null);
       return;
     }
-    if (r.novos || r.avisos?.length) {
+    if (confirmar || r.novos || r.avisos?.length) {
       if (P) await pinta();
       if (r.recebidos?.length) toast(novidade(r.recebidos)); else if (r.avisos?.length) toast(r.avisos.join(' '));
     }
