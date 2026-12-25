@@ -2,6 +2,8 @@
 from datetime import date, datetime
 from statistics import median
 
+LIMITE_DME = 30_000_00  # IN RFB 1.761/2017, por pagador e por mês
+
 
 def alertas(lancamentos):
     saida = []
@@ -13,6 +15,19 @@ def alertas(lancamentos):
     compras = [x for x in lancamentos if x["tipo"] == "compra"]
     if entradas < sum(x["atual"] for x in compras):
         saida.append({"titulo": "Saldo negativo", "num": 0, "texto": "As compras passaram do dinheiro recebido."})
+
+    for x in lancamentos:
+        if x["tipo"] == "entrada" and x["atual"] and not x["doc"]:
+            avisa("Entrada sem nota emitida", x, "Informe o número da nota fiscal emitida ao cliente.")
+    especie = {}
+    for x in lancamentos:
+        if x["tipo"] == "entrada" and x["forma"] == "Dinheiro":
+            chave = (x["data"][:7], x["cnpj"] or x["quem"].casefold())
+            total, _ = especie.get(chave, (0, None))
+            especie[chave] = (total + x["atual"], x)
+    for total, x in especie.values():
+        if total >= LIMITE_DME:
+            avisa("Verificar declaração DME", x, "Este cliente pagou R$ 30 mil ou mais em dinheiro no mês. Fale com o contador: a declaração vence no último dia útil do mês seguinte.")
 
     anteriores = []
     for x in compras:

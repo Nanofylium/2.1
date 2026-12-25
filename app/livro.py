@@ -22,7 +22,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
+from . import documentos
+
 MAX_SOCIOS = 2
+TERMO = 1  # versão do termo de uso aceito por cada sócio
+CATEGORIAS = ("Material", "Serviço de terceiros", "Salários e encargos", "Impostos e taxas", "Tarifa bancária",
+              "Aluguel e equipamentos", "Combustível e transporte", "Retirada de sócio", "Outros")
 SENHA_MINIMA = 10
 VALOR_MAXIMO = 10**11  # centavos
 PACOTE_MAXIMO = 512 * 1024 * 1024
@@ -103,6 +108,14 @@ def _valor(d, minimo):
     return v
 
 
+def _fiscal(d):
+    """Número do documento fiscal e CPF ou CNPJ da outra parte, ambos opcionais."""
+    cnpj = documentos.limpo(_texto(d, "cnpj", "CPF ou CNPJ", 30, obrigatorio=False))
+    if cnpj and not documentos.valido(cnpj):
+        raise Erro("O CPF ou CNPJ está incorreto.")
+    return {"doc": _texto(d, "doc", "número da nota", 60, obrigatorio=False), "cnpj": cnpj}
+
+
 def _hash_valido(v):
     return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
 
@@ -133,17 +146,20 @@ def limpar(tipo, d):
             "valor": _valor(d, 1), "data": _data(d),
             "quem": _texto(d, "quem", "empresa que pagou"),
             "obra": _texto(d, "obra", "obra ou serviço"),
-            "forma": _texto(d, "forma", "forma de recebimento", 40),
+            "forma": _texto(d, "forma", "forma de recebimento", 40), **_fiscal(d),
         }
     if tipo == "compra":
         nota = d.get("nota") or ""
         if nota and not _hash_valido(nota):
             raise Erro("Foto da nota inválida.")
+        if d.get("categoria") not in CATEGORIAS:
+            raise Erro("Escolha o tipo de gasto.")
         return {
             "valor": _valor(d, 1), "data": _data(d),
             "quem": _texto(d, "quem", "fornecedor"),
             "obra": _texto(d, "obra", "obra"),
-            "forma": _texto(d, "forma", "forma de pagamento", 40),
+            "forma": _texto(d, "forma", "forma de pagamento", 40), **_fiscal(d),
+            "categoria": d["categoria"],
             "desc": _texto(d, "desc", "o que foi comprado", 500),
             "nota": nota, "lido": _lido(d.get("lido")) if nota else None,
         }
@@ -157,7 +173,9 @@ def limpar(tipo, d):
             raise Erro("Registro de sócio inválido.")
         if not all(isinstance(x, str) and re.fullmatch(r"[0-9a-f]{24,128}", x) for x in cofre.values()):
             raise Erro("Registro de sócio inválido.")
-        return {"empresa": _texto(d, "empresa", "empresa", 64), "nome": _texto(d, "nome", "nome", 60), "cofre": cofre}
+        if type(d.get("termo")) is not int or d["termo"] < 1:
+            raise Erro("É preciso aceitar o termo entre os sócios.")
+        return {"empresa": _texto(d, "empresa", "empresa", 64), "nome": _texto(d, "nome", "nome", 60), "cofre": cofre, "termo": d["termo"]}
     if tipo == "aparelho":
         return {"empresa": _texto(d, "empresa", "empresa", 64)}
     raise Erro("Tipo de registro desconhecido.")
@@ -232,8 +250,10 @@ class Livro:
     def empresa(self):
         return self._config("empresa")
 
-    def criar_socio(self, nome, senha):
+    def criar_socio(self, nome, senha, aceite):
         with self.trava:
+            if aceite is not True:
+                raise Erro("É preciso aceitar o termo entre os sócios.")
             atuais = self.socios()
             nome = _texto({"n": nome}, "n", "nome", 60)
             if len(atuais) >= MAX_SOCIOS:
@@ -251,7 +271,7 @@ class Livro:
                 self._gravar_config("empresa", empresa)
                 self.chave, self.eu = chave, pub
                 self._gravar_config("corrente:" + pub, uuid.uuid4().hex)
-                self._acrescentar("socio", {"empresa": empresa, "nome": nome, "cofre": {
+                self._acrescentar("socio", {"empresa": empresa, "nome": nome, "termo": TERMO, "cofre": {
                     "sal": sal.hex(), "nonce": nonce.hex(), "chave": cofre.hex()}})
 
     def entrar(self, pub, senha):
@@ -336,8 +356,10 @@ class Livro:
                 if x["tipo"] == "correcao":
                     alvo = por_hash.get(x["ref"])
                     if alvo and alvo["tipo"] != "correcao":
+                        x["delta"] = x["valor"] - alvo["atual"]
                         alvo["atual"] = x["valor"]
-                        x["ref_num"], x["ref_quem"] = alvo["num"], alvo["quem"]
+                        x["ref_num"], x["ref_quem"], x["ref_tipo"] = alvo["num"], alvo["quem"], alvo["tipo"]
+                        x["ref_data"] = date.fromisoformat(alvo["data"]).strftime("%d/%m/%Y")
             return lista
 
     # ---------- verificação ----------
@@ -446,6 +468,11 @@ class Livro:
                 if extras and corrente in minhas:
                     avisos.append(f"Faltavam {len(extras)} registros deste computador, que foram recuperados do arquivo.")
                 incluir += extras
+
+            alvos = {r["hash"] for r, _, _ in abertos if r["tipo"] in ("entrada", "compra")}
+            alvos |= {x["hash"] for x in self.lancamentos() if x["tipo"] != "correcao"}
+            if any(r["tipo"] == "correcao" and r["dados"]["ref"] not in alvos for r, _, _ in abertos):
+                raise Erro("O arquivo está incompleto: falta o original de uma correção.")
 
             if novos and not confirmar:
                 return {"confirmar": list(novos.values())}

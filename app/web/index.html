@@ -5,12 +5,12 @@
 <link rel="stylesheet" href="estilo.css"></head><body>
 <div class="porta" id="porta"><div class="faixa"><img src="logo.jpg" alt="AJ Serviços de Construção"></div><div class="miolo">
 <div id="p-entrar" hidden><h1>Entrar no caixa</h1><form id="f-entrar"><label>Sócio<select id="l-socio"></select></label><label>Senha<input type="password" id="l-senha" autocomplete="off"></label><p class="err" id="l-err" role="alert"></p><div><button class="pri">Entrar</button></div></form></div>
-<div id="p-criar" hidden><h1 id="k-titulo"></h1><p class="soft">Ninguém consegue recuperar a sua senha. Guarde-a em lugar seguro.</p><form id="f-criar"><label>Seu nome<input id="k-nome" maxlength="60" autocomplete="off"></label><label>Senha<input type="password" id="k-senha" autocomplete="new-password"><small>Pelo menos 10 caracteres.</small></label><label>Repita a senha<input type="password" id="k-senha2" autocomplete="new-password"></label><p class="err" id="k-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Criar acesso</button><button type="button" id="k-volta" hidden>Voltar</button></div></form></div>
+<div id="p-criar" hidden><h1 id="k-titulo"></h1><p class="soft">Ninguém consegue recuperar a sua senha. Guarde-a em lugar seguro.</p><form id="f-criar"><label>Seu nome<input id="k-nome" maxlength="60" autocomplete="off"></label><label>Senha<input type="password" id="k-senha" autocomplete="new-password"><small>Pelo menos 10 caracteres.</small></label><label>Repita a senha<input type="password" id="k-senha2" autocomplete="new-password"></label><div class="termo"><b>Termo entre os sócios</b><p>Aceito que os registros feitos com a minha senha valem como declaração minha e que a assinatura eletrônica deste programa comprova a autoria e a integridade deles entre os sócios. Não vou emprestar a senha. Sei que os registros não podem ser apagados, que as fotos e os arquivos podem conter dados pessoais de terceiros e que devo usá-los só para o controle da empresa e as obrigações legais.</p></div><label class="aceite"><input type="checkbox" id="k-aceite"> Li e aceito</label><p class="err" id="k-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Criar acesso</button><button type="button" id="k-volta" hidden>Voltar</button></div></form></div>
 <div class="sep"><p class="soft" id="p-dica"></p><div class="act" style="margin:0"><button id="p-imp">Abrir arquivo do caixa</button><button id="p-novo" hidden>Cadastrar o segundo sócio</button></div></div>
 </div></div>
 <div class="app" id="app" hidden>
 <aside><img alt="AJ Serviços de Construção" src="logo.jpg">
-<nav><a href="#caixa">Caixa</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#socios">Sócios</a></nav>
+<nav><a href="#caixa">Caixa</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#livro">Livro-caixa</a><a href="#socios">Sócios</a></nav>
 <div class="who"><p class="soft" style="margin:0 0 8px">Sócio: <b id="nome"></b></p><button id="b-sair">Sair</button></div></aside>
 <main>
 <p class="bad" id="faixa-falha" role="alert" hidden></p>
@@ -25,6 +25,7 @@
  <label class="w">Empresa que pagou<input id="e-quem" list="empresas"></label><datalist id="empresas"></datalist>
  <label>Data do recebimento<input type="date" id="e-data"></label>
  <label>Forma de recebimento<select id="e-forma"><option>Pix</option><option>Transferência</option><option>Boleto</option><option>Dinheiro</option><option>Cheque</option></select></label>
+ <label>Nota fiscal emitida<input id="e-doc" maxlength="60" placeholder="Número"></label><label>CPF ou CNPJ de quem pagou<input id="e-cnpj" maxlength="18"></label>
  <label class="w">Obra ou serviço<input id="e-obra" list="obras"></label>
  <p class="err w" id="e-err" role="alert"></p><div class="w"><button class="pri">Registrar entrada</button></div></form></section>
 <section id="v-compra" hidden><h1>Declarar compra</h1><p class="soft">O valor é baixado do saldo assim que você registra.</p>
@@ -34,14 +35,20 @@
  <label>Obra<input id="c-obra" list="obras"></label><datalist id="obras"></datalist>
  <label>Data da compra<input type="date" id="c-data"></label>
  <label>Forma de pagamento<select id="c-forma"><option>Pix</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Dinheiro</option><option>Boleto</option></select></label>
+ <label>Tipo de gasto<select id="c-categoria"></select></label><label>CPF ou CNPJ do fornecedor<input id="c-cnpj" maxlength="18"></label>
+ <label class="w">Número da nota fiscal<input id="c-doc" maxlength="60"></label>
  <label class="w">O que foi comprado<input id="c-desc"></label>
- <label class="w">Foto da nota fiscal<input type="file" id="c-nota" accept="image/jpeg,image/png,image/webp"><small id="c-lido">Sem a foto, a compra é registrada, mas fica marcada para conferir.</small></label><img id="c-prev" class="w" alt="Foto da nota escolhida" hidden>
+ <label class="w">Foto da nota fiscal<input type="file" id="c-nota" accept="image/jpeg,image/png,image/webp"><small id="c-lido">Sem a foto, a compra é registrada, mas fica marcada para conferir.</small><small>A foto não substitui a nota. Guarde o papel ou o arquivo XML.</small></label><img id="c-prev" class="w" alt="Foto da nota escolhida" hidden>
  <p class="err w" id="c-err" role="alert"></p><div class="w"><button class="pri">Declarar compra</button></div></form></section>
 <section id="v-historico" hidden><h1>Histórico</h1><p class="soft">Nenhum lançamento pode ser editado ou apagado. Uma correção entra como novo lançamento, e o original continua aqui.</p>
  <div id="integ" role="status"></div>
  <div class="bar"><button id="b-ver">Verificar histórico</button></div>
  <div class="bar"><label>Buscar<input id="h-q" type="search" placeholder="Fornecedor, empresa, obra"></label><label>Mostrar<select id="h-t"><option value="">Tudo</option><option value="entrada">Entradas</option><option value="compra">Compras</option><option value="correcao">Correções</option></select></label><label>Sócio<select id="h-s"><option value="">Os dois</option></select></label></div>
  <div id="lista"></div></section>
+<section id="v-livro" hidden><h1>Livro-caixa</h1><p class="soft">Gera o movimento do mês em ordem de data, com saldo anterior, correções e saldo final, para entregar ao contador.</p>
+ <form id="fl" novalidate><label class="w">Mês<input type="month" id="r-mes"></label><p class="err w" id="r-err" role="alert"></p><div class="act w" style="margin:0"><button class="pri">Salvar em PDF</button><button type="button" id="r-csv">Salvar planilha CSV</button></div></form>
+ <div class="sep"><h2>Dados da empresa</h2><form id="fr" novalidate><label>Razão social<input id="r-razao" maxlength="150"></label><label>CNPJ<input id="r-cnpj" maxlength="18"></label><p class="err w" id="r2-err" role="alert"></p><div class="w"><button>Salvar dados</button></div></form></div>
+ <div class="sep"><h2>O que o contador precisa saber</h2><p class="soft">Este livro é um controle da empresa. Só contém o que os sócios registraram: tarifas, impostos, salários e retiradas também precisam ser lançados. Ele não substitui a escrituração do contador, a emissão de notas nem as declarações à Receita.</p></div></section>
 <section id="v-socios" hidden><h1>Sócios</h1><p class="soft">Cada computador guarda o histórico completo. Troque o arquivo do caixa com o outro sócio para os dois verem os mesmos lançamentos.</p>
  <div id="s-lista"></div>
  <div class="sep"><h2>Pasta compartilhada</h2><p class="soft" id="s-pasta"></p><div class="act" style="margin:0"><button class="pri" id="b-sinc">Atualizar agora</button><button id="b-pasta">Escolher pasta</button></div></div>

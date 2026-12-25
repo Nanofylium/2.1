@@ -52,6 +52,7 @@ async function agir(f, err) {
 async function porta(criar) {
   const i = await api('inicio');
   socios = i.socios;
+  $('c-categoria').innerHTML = i.categorias.map(c => `<option>${esc(c)}</option>`).join('');
   $('app').hidden = true;
   $('porta').hidden = false;
   criar = criar || !socios.length;
@@ -85,7 +86,7 @@ $('f-criar').addEventListener('submit', e => {
   e.preventDefault();
   agir(async () => {
     if ($('k-senha').value !== $('k-senha2').value) throw new Error('As senhas não são iguais.');
-    await api('criar_socio', $('k-nome').value, $('k-senha').value);
+    await api('criar_socio', $('k-nome').value, $('k-senha').value, $('k-aceite').checked);
     e.target.reset();
     await abrir();
   }, 'k-err');
@@ -107,7 +108,7 @@ let parado = Date.now();
 setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(sair); }, 15000);
 
 /* ---------- telas ---------- */
-const VISTAS = ['caixa', 'entrada', 'compra', 'historico', 'socios'];
+const VISTAS = ['caixa', 'entrada', 'compra', 'historico', 'livro', 'socios'];
 function rota() {
   const h = VISTAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'caixa';
   VISTAS.forEach(v => { $('v-' + v).hidden = v !== h; });
@@ -116,6 +117,7 @@ function rota() {
     a.classList.toggle('on', on);
     on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   });
+  if (!$('r-mes').value) $('r-mes').value = hoje().slice(0, 7);
   for (const i of ['e-data', 'c-data']) if (!$(i).value) $(i).value = hoje();
   scrollTo(0, 0);
 }
@@ -128,7 +130,7 @@ function linha(x, completa) {
   const det = [c ? '' : D(x.data), esc(x.socio), esc(x.obra), esc(x.forma)].filter(Boolean).join(', ');
   let h = `<div class="row"><b>${titulo}</b><span class="v">${mudou ? `<s>${R(x.valor)}</s> ` : ''}${sinal}${R(c ? x.valor : x.atual)}</span><small>${det}</small>`;
   if (completa) {
-    const desc = c ? 'Motivo: ' + x.motivo : x.desc;
+    const desc = c ? 'Motivo: ' + x.motivo : [x.categoria, x.desc, x.doc && 'nota ' + x.doc, x.cnpj && 'CPF/CNPJ ' + x.cnpj].filter(Boolean).join(', ');
     h += `<small style="text-align:right">nº ${x.num}</small>${desc ? `<small class="full">${esc(desc)}</small>` : ''}` +
       `<span class="code">Registrado em ${quando(x.em)}, selo ${x.hash.slice(0, 12)}</span>` +
       (c ? '' : `<span class="acoes">${x.nota ? `<button data-f="${x.nota}">Ver nota</button>` : ''}<button data-c="${x.hash}" aria-label="Corrigir lançamento ${x.num}">Corrigir</button></span>`);
@@ -166,6 +168,7 @@ async function pinta() {
   op('empresas', L.filter(x => x.tipo === 'entrada').map(x => x.quem));
   op('forn', L.filter(x => x.tipo === 'compra').map(x => x.quem));
   op('obras', L.map(x => x.obra));
+  if (document.activeElement?.form?.id !== 'fr') { $('r-razao').value = P.razao; $('r-cnpj').value = P.cnpj; }
   lista();
   depois();
 }
@@ -200,7 +203,7 @@ async function registrado(msg) {
 $('fe').addEventListener('submit', e => {
   e.preventDefault();
   agir(async () => {
-    await api('registrar', 'entrada', {valor: valor('e-valor'), ...campos('e', ['quem', 'data', 'obra', 'forma'])});
+    await api('registrar', 'entrada', {valor: valor('e-valor'), ...campos('e', ['quem', 'data', 'obra', 'forma', 'doc', 'cnpj'])});
     e.target.reset();
     await registrado('Entrada registrada. O valor somou no saldo.');
   }, 'e-err');
@@ -210,7 +213,7 @@ $('fc').addEventListener('submit', e => {
   agir(async () => {
     if (lendo) throw new Error('Aguarde a leitura da nota terminar.');
     if ($('c-nota').files.length && !nota) throw new Error('A foto da nota não foi aceita. Escolha outra ou remova.');
-    await api('registrar', 'compra', {valor: valor('c-valor'), nota, ...campos('c', ['quem', 'data', 'obra', 'forma', 'desc'])});
+    await api('registrar', 'compra', {valor: valor('c-valor'), nota, ...campos('c', ['quem', 'data', 'obra', 'forma', 'doc', 'cnpj', 'categoria', 'desc'])});
     e.target.reset();
     limpaNota();
     await registrado('Compra declarada. O valor foi baixado do saldo.');
@@ -255,7 +258,11 @@ $('c-nota').addEventListener('change', async e => {
       lidos.push(`data ${D(l.data)}`);
       if ($('c-data').value === hoje()) $('c-data').value = l.data;
     }
-    if (l.cnpj) lidos.push(`CNPJ ${l.cnpj.replace(/(..)(...)(...)(....)(..)/, '$1.$2.$3/$4-$5')}`);
+    if (l.cnpj) {
+      const f = l.cnpj.replace(/(..)(...)(...)(....)(..)/, '$1.$2.$3/$4-$5');
+      lidos.push(`CNPJ ${f}`);
+      if (!$('c-cnpj').value) $('c-cnpj').value = f;
+    }
     $('c-lido').textContent = lidos.length ? `Li na nota: ${lidos.join(', ')}. Confira antes de declarar.` : 'Foto anexada, mas não consegui ler os dados. Preencha à mão.';
   } catch (x) {
     if (minha === leitura) $('c-lido').textContent = x.message;
@@ -288,6 +295,17 @@ $('fd').addEventListener('submit', e => {
   }, 'd-err');
 });
 $('b-ver').addEventListener('click', () => agir(async () => { await pinta(); toast('Verificação concluída.'); }));
+
+/* ---------- livro-caixa ---------- */
+const livro = formato => agir(async () => {
+  if (await api('livro_caixa', $('r-mes').value, formato)) toast('Livro-caixa salvo.');
+}, 'r-err');
+$('fl').addEventListener('submit', e => { e.preventDefault(); livro('pdf'); });
+$('r-csv').addEventListener('click', () => livro('csv'));
+$('fr').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => { await api('dados_empresa', $('r-razao').value, $('r-cnpj').value); toast('Dados da empresa salvos.'); }, 'r2-err');
+});
 
 /* ---------- troca entre sócios ---------- */
 let aoConfirmar = null;

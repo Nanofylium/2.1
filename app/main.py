@@ -6,10 +6,10 @@ import os
 import sys
 import tempfile
 
-from . import conferencia, leitor
-from .livro import FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
+from . import conferencia, documentos, leitor, relatorio
+from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
 
-VERSAO = "0.1.0"
+VERSAO = "0.2.0"
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 EXT = ".ajcaixa"
 
@@ -66,11 +66,11 @@ class Api:
     @ponte
     def inicio(self):
         s = list(self._livro.socios().values())
-        return {"versao": VERSAO, "socios": s, "podeCriar": len(s) < 2, "eu": self._livro.eu}
+        return {"versao": VERSAO, "socios": s, "podeCriar": len(s) < 2, "categorias": CATEGORIAS, "eu": self._livro.eu}
 
     @ponte
-    def criar_socio(self, nome, senha):
-        self._livro.criar_socio(nome, senha)
+    def criar_socio(self, nome, senha, aceite):
+        self._livro.criar_socio(nome, senha, aceite)
 
     @ponte
     def entrar(self, socio, senha):
@@ -90,6 +90,7 @@ class Api:
             "porSocio": [{**s, "valor": soma("compra", s["id"])} for s in self._livro.socios().values()],
             "alertas": conferencia.alertas(l), "falhas": self._livro.verificar(),
             "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""),
+            "razao": self._livro._config("razao", ""), "cnpj": documentos.formatar(self._livro._config("cnpj", "")),
         }
 
     @ponte
@@ -138,6 +139,42 @@ class Api:
         if d is None:
             raise Erro("Foto não encontrada.")
         return "data:image/jpeg;base64," + base64.b64encode(d).decode()
+
+    # ---------- livro-caixa ----------
+    def _gerar_livro(self, mes, formato):
+        import re
+        if not isinstance(mes, str) or not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", mes) or formato not in ("csv", "pdf"):
+            raise Erro("Escolha o mês.")
+        if self._livro.verificar():
+            raise Erro("O histórico está adulterado. O livro-caixa não pode ser gerado.")
+        ano, m = int(mes[:4]), int(mes[5:])
+        dados = relatorio.montar(self._livro.lancamentos(), ano, m)
+        if formato == "csv":
+            return relatorio.em_csv(*dados)
+        return relatorio.em_pdf(*dados, ano, m, self._livro._config("razao", "") or "AJ Serviços de Construção", self._livro._config("cnpj", ""))
+
+    @ponte
+    def livro_caixa(self, mes, formato):
+        self._logado()
+        import webview
+        dados = self._gerar_livro(mes, formato)
+        c = self._dialogo(webview.FileDialog.SAVE, save_filename=f"livro-caixa-{mes}.{formato}")
+        if not c:
+            return False
+        try:
+            gravar_arquivo(c if c.lower().endswith("." + formato) else f"{c}.{formato}", dados)
+        except OSError:
+            raise Erro("Não consegui salvar. Feche o arquivo se ele estiver aberto.") from None
+        return True
+
+    @ponte
+    def dados_empresa(self, razao, cnpj):
+        self._logado()
+        cnpj = documentos.limpo(str(cnpj))
+        if cnpj and not documentos.cnpj_valido(cnpj):
+            raise Erro("O CNPJ está incorreto.")
+        self._livro._gravar_config("razao", str(razao).strip()[:150])
+        self._livro._gravar_config("cnpj", cnpj)
 
     # ---------- troca com o outro sócio ----------
     def _dialogo(self, tipo, **k):
@@ -217,7 +254,7 @@ def autoteste(saida):
     try:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
             api = Api(Livro(os.path.join(t, "a.db")))
-            assert api.criar_socio("Teste", "senha de teste")["ok"]
+            assert api.criar_socio("Teste", "senha de teste", True)["ok"]
             img = Image.new("RGB", (900, 500), "white")
             d = ImageDraw.Draw(img)
             fonte = ImageFont.load_default(40)
@@ -230,9 +267,10 @@ def autoteste(saida):
             res["lido"] = lido
             assert lido["dados"]["total"] == 123456 and lido["dados"]["data"] == "2026-01-05", lido
             r = api.registrar("compra", {"valor": 123456, "data": "2026-01-05", "quem": "Loja", "obra": "Obra",
-                                         "forma": "Pix", "desc": "Cimento", "nota": lido["dados"]["nota"]})
+                                         "forma": "Pix", "desc": "Cimento", "categoria": "Material", "nota": lido["dados"]["nota"]})
             assert r["ok"], r
             assert not api.painel()["dados"]["falhas"]
+            assert api._gerar_livro("2026-01", "pdf").startswith(b"%PDF")
             api.sair()
             j = webview.create_window("autoteste", os.path.join(WEB, "index.html"), js_api=api, hidden=True)
             api._janela = j

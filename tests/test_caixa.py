@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import conferencia, leitor
+from app import conferencia, documentos, leitor, relatorio
 from app import livro as L
 
 HOJE = date.today().isoformat()
@@ -18,7 +18,7 @@ def scrypt_rapido(monkeypatch):
 
 
 def compra(**k):
-    return {"valor": 5000, "data": HOJE, "quem": "Depósito", "obra": "Obra A", "forma": "Pix", "desc": "Cimento", **k}
+    return {"valor": 5000, "data": HOJE, "quem": "Depósito", "obra": "Obra A", "forma": "Pix", "desc": "Cimento", "categoria": "Material", **k}
 
 
 def entrada(**k):
@@ -32,7 +32,7 @@ def saldo(l):
 @pytest.fixture
 def ana(tmp_path):
     l = L.Livro(str(tmp_path / "ana.db"))
-    l.criar_socio("Ana", SENHA)
+    l.criar_socio("Ana", SENHA, True)
     return l
 
 
@@ -41,7 +41,7 @@ def dupla(ana, tmp_path):
     bia = L.Livro(str(tmp_path / "bia.db"))
     assert bia.importar(ana.exportar())["confirmar"][0]["nome"] == "Ana"
     bia.importar(ana.exportar(), confirmar=True)
-    bia.criar_socio("Bia", SENHA)
+    bia.criar_socio("Bia", SENHA, True)
     ana.importar(bia.exportar(), confirmar=True)
     return ana, bia
 
@@ -58,7 +58,8 @@ def test_compra_baixa_saldo_e_correcao_mantem_original(ana):
 
 
 @pytest.mark.parametrize("ruim", [{"valor": 0}, {"valor": -1}, {"valor": 1.5}, {"valor": True}, {"quem": " "}, {"data": "2026-13-01"},
-                                  {"data": (date.today() + timedelta(1)).isoformat()}, {"nota": "x"}, {"nota": "a" * 64}])
+                                  {"data": (date.today() + timedelta(1)).isoformat()}, {"nota": "x"}, {"nota": "a" * 64},
+                                  {"cnpj": "11.222.333/0001-82"}, {"categoria": "x"}])
 def test_recusa_compra_invalida(ana, ruim):
     with pytest.raises(L.Erro):
         ana.registrar("compra", compra(**ruim))
@@ -153,7 +154,10 @@ def test_recusa_arquivo_adulterado(dupla):
     def muda(p):
         for r in p["registros"]:
             r["corpo"] = r["corpo"].replace('"valor":5000', '"valor":1000')
-    for ruim in (editar(bia.exportar(), muda), editar(bia.exportar(), lambda p: p["registros"].pop(0)), b"lixo", gzip.compress(b"[]")):
+
+    def sem_primeiro(p):
+        del p["registros"][next(i for i, r in enumerate(p["registros"]) if json.loads(r["corpo"])["socio"] == bia.eu)]
+    for ruim in (editar(bia.exportar(), muda), editar(bia.exportar(), sem_primeiro), b"lixo", gzip.compress(b"[]")):
         with pytest.raises(L.Erro):
             ana.importar(ruim)
     assert ana.lancamentos() == []
@@ -162,9 +166,9 @@ def test_recusa_arquivo_adulterado(dupla):
 def test_terceiro_socio_e_outro_caixa_sao_recusados(dupla, tmp_path):
     ana, bia = dupla
     with pytest.raises(L.Erro):
-        ana.criar_socio("Caio", SENHA)
+        ana.criar_socio("Caio", SENHA, True)
     fora = L.Livro(str(tmp_path / "fora.db"))
-    fora.criar_socio("Caio", SENHA)
+    fora.criar_socio("Caio", SENHA, True)
     with pytest.raises(L.Erro, match="outro caixa"):
         ana.importar(fora.exportar(), confirmar=True)
 
@@ -174,6 +178,9 @@ def test_alertas(ana):
     ana.registrar("compra", compra())
     ana.registrar("compra", compra(data=velho, quem="B"))
     ana.registrar("compra", compra())
+    ana.registrar("entrada", entrada(valor=2_000_000, forma="Dinheiro"))
+    ana.registrar("entrada", entrada(valor=1_000_000, forma="Dinheiro", doc="12"))
+    ana.registrar("compra", compra(valor=4_000_000, quem="Z", categoria="Outros"))
     f = ana.guardar_foto(b"n")
     lido = {"valores": [700], "data": "", "cnpj": ""}
     ana.registrar("compra", compra(quem="C", nota=f, lido=lido))
@@ -181,8 +188,34 @@ def test_alertas(ana):
     ana.registrar("compra", compra(quem="E", valor=99000))
     t = {(a["titulo"], a["num"]) for a in conferencia.alertas(ana.lancamentos())}
     assert {("Saldo negativo", 0), ("Compra sem nota fiscal", 1), ("Declarada com atraso", 2), ("Possível compra repetida", 3),
-            ("Valor diferente da nota", 4), ("Mesma nota usada duas vezes", 5), ("Valor fora do padrão", 6)} <= t
-    assert ("Valor diferente da nota", 5) not in t
+            ("Entrada sem nota emitida", 4), ("Verificar declaração DME", 5),
+            ("Valor diferente da nota", 7), ("Mesma nota usada duas vezes", 8), ("Valor fora do padrão", 9)} <= t
+    assert not {("Valor diferente da nota", 8), ("Entrada sem nota emitida", 5)} & t
+
+
+def test_documentos():
+    assert documentos.valido("11222333000181") and documentos.valido("12ABC34501DE35") and documentos.valido("52998224725")
+    assert not documentos.valido("12ABC34501DE36") and not documentos.valido("11111111111")
+
+
+def test_termo_obrigatorio(tmp_path):
+    with pytest.raises(L.Erro, match="termo"):
+        L.Livro(str(tmp_path / "x.db")).criar_socio("Ana", SENHA, False)
+
+
+def test_livro_caixa(ana):
+    hoje = date.today()
+    antes = hoje.replace(day=1) - timedelta(1)
+    ana.registrar("entrada", entrada(data=antes.isoformat(), valor=123456))
+    ana.registrar("compra", compra(data=antes.isoformat(), valor=3456))
+    h = ana.registrar("compra", compra(quem="=1+1", desc="<b>areia</b> & brita"))
+    ana.registrar("correcao", {"ref": h, "valor": 4000, "motivo": "desconto"})
+    anterior, linhas, final = relatorio.montar(ana.lancamentos(), hoje.year, hoje.month)
+    assert (anterior, final) == (120000, 116000) and final == saldo(ana)
+    assert [l[8] for l in linhas] == ["50,00", "-10,00"] and h[:12] in linhas[1][2]
+    texto = relatorio.em_csv(anterior, linhas, final).decode("utf-8-sig")
+    assert ";'=1+1" in texto and "1.200,00" in texto
+    assert relatorio.em_pdf(anterior, linhas, final, hoje.year, hoje.month, "A & B", "").startswith(b"%PDF")
 
 
 def test_interpreta_nota():

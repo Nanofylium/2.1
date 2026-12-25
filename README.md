@@ -9,6 +9,7 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 - **Entrada:** qual empresa pagou e quanto. Soma no saldo.
 - **Compra:** dá baixa no saldo, com foto da nota.
 - **Leitura da nota:** uma IA local (RapidOCR) lê valor, data e CNPJ da foto no próprio computador.
+- **Livro-caixa do mês:** em PDF ou CSV, para o contador.
 - **Correção:** entra como novo registro. O original continua visível.
 - **Pontos para conferir:** compra repetida, mesma nota usada duas vezes, valor diferente da nota, sem nota, fora do padrão ou declarada com atraso.
 
@@ -32,6 +33,21 @@ Em um computador novo: abra o arquivo mais recente do caixa e entre com a sua se
 
 Os dados ficam em `%LOCALAPPDATA%\CaixaAJ`, sem criptografia: quem usa o mesmo usuário do Windows consegue ler. Os arquivos `.ajcaixa` também podem ser lidos por quem os receber.
 
+## Regras legais consideradas
+
+Nenhum programa deixa a empresa "em conformidade" sozinho. Este apoia o controle e **não substitui o contador, a emissão de notas nem as declarações**. Um contador e um advogado precisam revisar antes do uso real.
+
+| Regra | O que o programa faz | O que continua com a empresa |
+| --- | --- | --- |
+| Código Civil, arts. 1.183 e 1.184: ordem de data, clareza, sem rasuras | Livro em ordem de data, sem edição, com correção à parte | Escrituração e balanço pelo contador |
+| Código Civil, art. 1.194, e CTN, art. 195: guardar livros e comprovantes até o fim dos prazos | Não apaga registros nem fotos | Guardar as notas originais e os XML, e manter cópias |
+| LC 123/2006, art. 26 (Simples Nacional): emitir nota e manter livro-caixa com movimento financeiro e bancário | Gera o livro-caixa e avisa quando falta a nota emitida | Emitir as notas e lançar tarifas, impostos, salários e retiradas |
+| ITG 2000: correção indica o motivo e o lançamento original | Os dois campos aparecem no livro | Assinaturas e formalidades dos livros oficiais |
+| MP 2.200-2/2001, art. 10, § 2º: assinatura fora da ICP-Brasil vale se aceita pelas partes | Termo aceito por cada sócio | Pode não ser aceita por terceiros ou pelo Fisco |
+| Decreto 10.278/2020: requisitos para a cópia digital valer como original | **Não atende.** A foto é só apoio | Não descartar o papel |
+| IN RFB 1.761/2017 (DME): R$ 30 mil ou mais em espécie do mesmo pagador no mês | Avisa os sócios | Enviar a declaração |
+| LGPD e Resolução CD/ANPD 2/2022 | Remove a localização das fotos, exige senha e avisa no termo | Proteger o Windows (senha e BitLocker), ter canal de contato e plano para vazamentos |
+
 ## Desenvolvimento
 
 ```
@@ -45,6 +61,8 @@ A cada envio ao GitHub, o fluxo em `.github/workflows/exe.yml` testa, gera e tes
 - `app/livro.py`: registros, assinaturas, verificação e troca entre sócios
 - `app/leitor.py`: leitura da nota
 - `app/conferencia.py`: regras dos avisos
+- `app/relatorio.py`: livro-caixa mensal
+- `app/documentos.py`: CPF e CNPJ
 - `app/web/`: telas
 
 Projetos de terceiros usados: veja [TERCEIROS.md](TERCEIROS.md).

@@ -6,6 +6,7 @@ from datetime import date
 
 from PIL import Image, ImageOps
 
+from . import documentos
 from .livro import Erro
 
 Image.MAX_IMAGE_PIXELS = 60_000_000
@@ -23,17 +24,6 @@ def preparar_foto(bruto):
     saida = io.BytesIO()
     img.save(saida, "JPEG", quality=82)
     return saida.getvalue()
-
-
-def _cnpj_valido(d):
-    if len(d) != 14 or len(set(d)) == 1:
-        return False
-    for t in (12, 13):
-        pesos = [(t - 1 - i) % 8 + 2 for i in range(t)]
-        r = sum(int(a) * p for a, p in zip(d, pesos)) % 11
-        if int(d[t]) != (0 if r < 2 else 11 - r):
-            return False
-    return True
 
 
 VALOR = re.compile(r"(?<![\d.,])(\d{1,3}(?:[. ]\d{3})+|\d+)\s?,\s?(\d{2})(?![\d,])")
@@ -59,9 +49,9 @@ def interpretar(linhas):
                     dia = lida.isoformat()
                     break
         if not cnpj:
-            for c in re.findall(r"\d{2}[. ]?\d{3}[. ]?\d{3}[/ ]?\d{4}[- ]?\d{2}", linha):
-                c = re.sub(r"\D", "", c)
-                if _cnpj_valido(c):
+            for c in re.findall(r"[0-9A-Z]{2}[. ]?[0-9A-Z]{3}[. ]?[0-9A-Z]{3}[/ ]?[0-9A-Z]{4}[- ]?\d{2}", chave):
+                c = documentos.limpo(c)
+                if documentos.cnpj_valido(c):
                     cnpj = c
                     break
     # o rótulo mais específico vence; entre iguais, o maior valor

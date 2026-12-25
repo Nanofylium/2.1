@@ -69,3 +69,6 @@ dialog::backdrop{background:#000b}dialog form{grid-template-columns:1fr;margin-t
 button:disabled{opacity:.55;cursor:wait}
 .foto{max-width:100%;max-height:75vh;display:block;margin-bottom:14px}
 @media(max-width:820px){.porta{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}.porta .faixa img{width:110px}nav{grid-template-columns:repeat(5,auto)}}
+.termo{background:#262322;border-radius:4px;padding:16px;font-size:15px}.termo p{margin:6px 0 0;color:var(--soft)}
+.aceite{display:flex;align-items:center;gap:10px}.aceite input{width:22px;min-height:22px;accent-color:var(--red)}
+@media(max-width:820px){nav{grid-template-columns:repeat(3,auto)}}
