@@ -458,6 +458,21 @@ class Livro:
     def importar(self, bruto, confirmar=False):
         """Junta os registros do outro sócio. Nada que já existe é trocado."""
         empresa, regs, fotos = self._abrir_pacote(bruto)
+        return self._juntar(empresa, regs, fotos, confirmar)
+
+    def importar_registros(self, novos, fotos, confirmar=False):
+        """Recebe só os registros que faltam e confere junto com os que já existem."""
+        empresa = self.empresa()
+        for corpo, ass in novos:
+            r = abrir_registro(corpo, ass)
+            if not empresa and r["tipo"] == "socio":
+                empresa = r["dados"]["empresa"]
+        if not empresa:
+            raise Erro("O servidor ainda não tem os dados do outro sócio.")
+        with self.trava:
+            return self._juntar(empresa, [(c, a) for _, _, _, c, a in self._linhas()] + novos, fotos, confirmar)
+
+    def _juntar(self, empresa, regs, fotos, confirmar):
         abertos = [(abrir_registro(c, a), c, a) for c, a in regs]
         with self.trava:
             if self.verificar():
@@ -483,17 +498,19 @@ class Livro:
             for corrente, itens in correntes.items():
                 itens.sort(key=lambda i: i[0]["n"])
                 anterior, dono = INICIO, itens[0][0]["socio"]
-                for i, (r, _, _) in enumerate(itens, 1):
-                    primeiro_ok = (r["tipo"] in ("socio", "aparelho")) == (i == 1)
-                    if r["n"] != i or r["anterior"] != anterior or r["socio"] != dono or dono not in conhecidos or not primeiro_ok:
-                        raise Erro("O arquivo foi adulterado: a sequência de registros está quebrada.")
-                    anterior = r["hash"]
+                if dono not in conhecidos:
+                    raise Erro("O arquivo foi adulterado: há registros de um desconhecido.")
                 locais = dict(self.db.execute("SELECT n,hash FROM registros WHERE corrente=?", (corrente,)))
                 if any(r["n"] in locais and locais[r["n"]] != r["hash"] for r, _, _ in itens):
                     nome = (atuais.get(dono) or novos[dono])["nome"]
                     texto = f"{nome} tem duas versões diferentes do mesmo histórico. Alguém refez lançamentos já enviados."
                     self.incidente(texto)
                     raise Erro(texto)
+                for i, (r, _, _) in enumerate(itens, 1):
+                    primeiro_ok = (r["tipo"] in ("socio", "aparelho")) == (i == 1)
+                    if r["n"] != i or r["anterior"] != anterior or r["socio"] != dono or dono not in conhecidos or not primeiro_ok:
+                        raise Erro("O arquivo foi adulterado: a sequência de registros está quebrada.")
+                    anterior = r["hash"]
                 extras = [i for i in itens if i[0]["n"] not in locais]
                 if extras and corrente in minhas:
                     avisos.append(f"Faltavam {len(extras)} registros deste computador, que foram recuperados do arquivo.")
@@ -530,7 +547,9 @@ class Livro:
                     self._gravar_config("topo:" + r["corrente"], f"{r['n']}:{r['hash']}")
                 for a in avisos:
                     self.incidente(a)
-            return {"novos": sum(r["tipo"] not in ("socio", "aparelho") for r, _, _ in incluir), "avisos": avisos}
+            recebidos = [{"tipo": r["tipo"], "socio": (atuais.get(r["socio"]) or novos.get(r["socio"]))["nome"], "valor": r["dados"]["valor"],
+                          "quem": r["dados"].get("quem", "")} for r, _, _ in incluir if r["tipo"] in ("entrada", "compra", "correcao")]
+            return {"recebidos": recebidos[-20:], "novos": sum(r["tipo"] not in ("socio", "aparelho") for r, _, _ in incluir), "avisos": avisos}
 
 
 class _Transacao:

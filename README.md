@@ -17,7 +17,9 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 
 ## Como os sócios ficam com os mesmos dados
 
-Cada computador guarda o histórico completo. A troca é feita por um arquivo `.ajcaixa` ou por uma pasta que os dois compartilham (Google Drive, OneDrive ou rede). Na primeira troca, comparem por telefone o código mostrado na tela.
+Cada computador guarda o histórico completo. Com o **envio automático**, cada registro vai cifrado para um servidor [PocketBase](servidor/README.md) e chega ao outro sócio em até 20 segundos, com o programa aberto nos dois lados. Sem internet, o registro fica guardado e é enviado depois.
+
+Sem servidor, a troca é feita por um arquivo `.ajcaixa` ou por uma pasta que os dois compartilham (Google Drive, OneDrive ou rede). Na primeira troca, comparem por telefone o código mostrado na tela.
 
 Em um computador novo: abra o arquivo mais recente do caixa e entre com a sua senha.
 
@@ -28,14 +30,15 @@ Em um computador novo: abra o arquivo mais recente do caixa e entre com a sua se
 | Alterar ou apagar registros no arquivo do banco | O programa acusa "histórico adulterado" |
 | Lançar em nome do outro sócio | Exige a senha dele |
 | Refazer lançamentos que o outro sócio já recebeu | O computador do outro acusa duas versões |
-| Refazer lançamentos que ninguém recebeu ainda | **Não é detectado** |
+| Refazer lançamentos que ninguém recebeu ainda | **Não é detectado.** O envio automático reduz esse intervalo a segundos |
+| Alterar ou apagar registros no servidor | A API recusa. O administrador do servidor consegue apagar, mas não ler nem alterar sem ser notado |
 | Apagar o banco inteiro | Os dados voltam do arquivo do outro sócio, até a última troca |
 | Não declarar uma compra paga pela conta do banco | Aparece em Banco, quando o extrato OFX é importado |
 | Não declarar uma compra paga em dinheiro vivo ou por outra conta | **Não é detectado** |
 | Alterar o arquivo OFX antes de importar | **Não é detectado.** Baixem o extrato direto do banco, de preferência cada sócio na sua vez |
 | Esquecer a senha | **Não há recuperação** |
 
-Os dados ficam em `%LOCALAPPDATA%\CaixaAJ`, sem criptografia: quem usa o mesmo usuário do Windows consegue ler. Os arquivos `.ajcaixa` também podem ser lidos por quem os receber.
+Os dados ficam em `%LOCALAPPDATA%\CaixaAJ`, sem criptografia: quem usa o mesmo usuário do Windows consegue ler. O código de conexão do servidor fica no mesmo lugar. Os arquivos `.ajcaixa` também podem ser lidos por quem os receber.
 
 ## Regras legais consideradas
 
@@ -66,6 +69,8 @@ A cada envio ao GitHub, o fluxo em `.github/workflows/exe.yml` testa, gera e tes
 - `app/leitor.py`: leitura da nota
 - `app/conferencia.py`: regras dos avisos
 - `app/extrato.py`: extrato do banco
+- `app/nuvem.py`: envio automático
+- `servidor/`: servidor dos sócios
 - `app/relatorio.py`: livro-caixa mensal
 - `app/documentos.py`: CPF e CNPJ
 - `app/web/`: telas

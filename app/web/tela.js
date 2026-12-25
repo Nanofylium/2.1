@@ -71,7 +71,7 @@ async function abrir() {
   document.body.dataset.pronto = 'caixa';
   location.hash = 'caixa';
   await pinta();
-  if (P.pasta) await sincronizar().catch(e => toast(e.message));
+  await enviar(true);
 }
 $('f-entrar').addEventListener('submit', e => {
   e.preventDefault();
@@ -96,7 +96,7 @@ $('k-volta').addEventListener('click', () => porta());
 async function sair() {
   await api('sair');
   P = null;
-  ['fe', 'fc', 'fd', 'fj'].forEach(f => $(f).reset());
+  ['fe', 'fc', 'fd', 'fj', 'fn', 'fk'].forEach(f => $(f).reset());
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   limpaNota();
   await porta();
@@ -163,6 +163,9 @@ async function pinta() {
     (socios.length < 2 ? '<p class="soft" style="margin-top:14px">Falta o segundo sócio. Envie o arquivo do caixa para ele, peça que crie o acesso dele e abra aqui o arquivo que ele devolver.</p>' : '');
   $('s-pasta').textContent = P.pasta ? `Em uso: ${P.pasta}` : 'Se vocês usam a mesma pasta do Google Drive, OneDrive ou rede, escolha-a aqui. O programa troca os lançamentos ao entrar e a cada registro.';
   $('b-sinc').hidden = !P.pasta;
+  $('n-ligado').hidden = !P.nuvem;
+  $('n-desligado').hidden = P.nuvem;
+  estadoNuvem();
   $('s-inc').innerHTML = P.incidentes.map(x => `<div class="warn">${quando(x.em)}: ${esc(x.texto)}</div>`).join('') || '<p class="soft">Nenhuma ocorrência.</p>';
   const op = (id, v) => { $(id).innerHTML = [...new Set(v.filter(Boolean))].map(x => `<option value="${esc(x)}">`).join(''); };
   op('empresas', L.filter(x => x.tipo === 'entrada').map(x => x.quem));
@@ -199,7 +202,7 @@ async function registrado(msg) {
   await pinta();
   location.hash = 'caixa';
   toast(msg);
-  if (P.pasta) await sincronizar().catch(e => toast('Registrado aqui, mas não enviado: ' + e.message));
+  await enviar();
 }
 $('fe').addEventListener('submit', e => {
   e.preventDefault();
@@ -296,7 +299,7 @@ $('fd').addEventListener('submit', e => {
     $('dlg').close();
     await pinta();
     toast('Correção registrada. O original continua no histórico.');
-    if (P.pasta) await sincronizar().catch(x => toast('Registrado aqui, mas não enviado: ' + x.message));
+    await enviar();
   }, 'd-err');
 });
 $('b-ver').addEventListener('click', () => agir(async () => { await pinta(); toast('Verificação concluída.'); }));
@@ -313,8 +316,10 @@ function banco() {
   $('bk-just').innerHTML = b?.justificados.map(movimento).join('') || '<p class="soft">Nenhum.</p>';
   $('bk-ext').innerHTML = P.extratos.map(e => `<div class="row"><b>${D(e.inicio)} a ${D(e.fim)}</b><span></span><small>${[e.banco && 'banco ' + esc(e.banco), e.conta && 'conta final ' + esc(e.conta), 'importado por ' + esc(e.socio) + ' em ' + quando(e.em)].filter(Boolean).join(', ')}</small></div>`).join('') || '<p class="soft">Nenhum.</p>';
 }
-async function enviar() {
-  if (P.pasta) await sincronizar().catch(x => toast('Registrado aqui, mas não enviado: ' + x.message));
+async function enviar(entrando) {
+  const falha = x => toast((entrando ? '' : 'Registrado aqui, mas não enviado: ') + x.message);
+  if (P.nuvem) await nuvem().catch(falha);
+  if (P?.pasta) await sincronizar().catch(falha);
 }
 $('b-ofx').addEventListener('click', () => agir(async () => {
   const n = await api('importar_extrato');
@@ -377,7 +382,9 @@ async function recebido(r) {
 }
 $('dc-ok').addEventListener('click', () => agir(async () => {
   $('dc').close();
-  await aoConfirmar(await api('confirmar_importacao'));
+  if (aoConfirmar) return aoConfirmar(await api('confirmar_importacao'));
+  await nuvem(true);
+  if (!P) await porta();
 }));
 $('dc-x').addEventListener('click', () => $('dc').close());
 const receber = () => agir(async () => {
@@ -399,6 +406,86 @@ $('b-pasta').addEventListener('click', () => agir(async () => { if (await api('e
 
 $('b-lic').addEventListener('click', () => agir(async () => { $('dl-t').textContent = await api('licencas'); $('dl').showModal(); }));
 $('dl-x').addEventListener('click', () => $('dl').close());
+
+/* ---------- envio automático ---------- */
+let ultimoEnvio = null, falhaNuvem = '';
+function estadoNuvem() {
+  $('n-estado').textContent = !P.nuvem ? 'Com um servidor, cada registro chega sozinho ao outro sócio. O servidor guarda tudo cifrado e não consegue ler os valores.'
+    : falhaNuvem || (ultimoEnvio ? `Ligado. Última troca às ${ultimoEnvio.toLocaleTimeString('pt-BR')}.` : 'Ligado.');
+}
+const NOMES = {entrada: 'registrou uma entrada de', compra: 'declarou uma compra de', correcao: 'corrigiu um lançamento para'};
+function novidade(l) {
+  const x = l[l.length - 1];
+  return `${x.socio} ${NOMES[x.tipo]} ${R(x.valor)}${x.quem ? ' (' + x.quem + ')' : ''}.` + (l.length > 1 ? ` E mais ${l.length - 1}.` : '');
+}
+async function nuvem(confirmar) {
+  try {
+    const r = await api('nuvem_sincronizar', !!confirmar);
+    falhaNuvem = '';
+    ultimoEnvio = new Date();
+    if (r.confirmar) {
+      if (!$('dc').open) pedeConfirmacao(r.confirmar, null);
+      return;
+    }
+    if (r.novos || r.avisos?.length) {
+      if (P) await pinta();
+      if (r.recebidos?.length) toast(novidade(r.recebidos)); else if (r.avisos?.length) toast(r.avisos.join(' '));
+    }
+  } catch (e) {
+    falhaNuvem = e.message;
+    throw e;
+  } finally { if (P) estadoNuvem(); }
+}
+// Busca novidades sozinho, sem atrapalhar quem está usando
+let buscando = false;
+setInterval(async () => {
+  if (!P?.nuvem || ocupado || buscando || document.querySelector('dialog[open]')) return;
+  buscando = true;
+  const antes = falhaNuvem;
+  await nuvem().catch(e => { if (e.message !== antes && !/^(Sem conexão|O servidor não está)/.test(e.message)) toast(e.message); });
+  buscando = false;
+}, 20000);
+$('fn').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    const s = $('n-senha').value;
+    await api('nuvem_criar', $('n-url').value, $('n-email').value, s);
+    e.target.reset();
+    await pinta();
+    await nuvem();
+    toast('Envio automático ligado. Agora mande o código ao outro sócio.');
+  }, 'n-err');
+});
+$('n-copiar').addEventListener('click', () => agir(async () => {
+  const c = await api('nuvem_codigo');
+  try { await navigator.clipboard.writeText(c); }
+  catch {
+    const t = document.createElement('textarea');
+    t.value = c;
+    document.body.append(t);
+    t.select();
+    const ok = document.execCommand('copy');
+    t.remove();
+    if (!ok) throw new Error('Não consegui copiar o código.');
+  }
+  toast('Código copiado. Mande só ao outro sócio.');
+}));
+$('n-agora').addEventListener('click', () => agir(async () => { await nuvem(); if (!$('dc').open) toast('Tudo enviado e recebido.'); }));
+$('n-sair').addEventListener('click', () => agir(async () => { await api('nuvem_sair'); ultimoEnvio = null; falhaNuvem = ''; await pinta(); toast('Envio automático desligado. Nada foi apagado.'); }));
+const pedeCodigo = () => { $('fk').reset(); $('q-err').textContent = ''; $('dn').showModal(); };
+$('p-cod').addEventListener('click', pedeCodigo);
+$('n-cod').addEventListener('click', pedeCodigo);
+$('q-x').addEventListener('click', () => $('dn').close());
+$('fk').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    await api('nuvem_entrar', $('q-codigo').value);
+    $('q-codigo').value = '';
+    $('dn').close();
+    if (P) await pinta();
+    if (P || !socios.length) await nuvem(); else toast('Conectado. Entre com a sua senha para receber os lançamentos.');
+  }, 'q-err');
+});
 
 /* ---------- início ---------- */
 rota();

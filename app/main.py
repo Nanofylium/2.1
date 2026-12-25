@@ -7,9 +7,10 @@ import sys
 import tempfile
 
 from . import conferencia, documentos, extrato, leitor, relatorio
+from .nuvem import Nuvem, novo_codigo
 from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
 
-VERSAO = "0.3.0"
+VERSAO = "0.4.0"
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 EXT = ".ajcaixa"
 
@@ -55,6 +56,7 @@ def ponte(f):
 class Api:
     def __init__(self, livro):
         self._livro = livro
+        self._nuvem = Nuvem(livro)
         self._janela = None
         self._leituras = {}
         self._pendente = None
@@ -100,7 +102,7 @@ class Api:
             "porSocio": [{**s, "valor": soma("compra", s["id"])} for s in self._livro.socios().values()],
             "alertas": conferencia.alertas(l, banco), "banco": banco,
             "extratos": [{k: e[k] for k in ("banco", "conta", "inicio", "fim", "socio", "em")} for e in extratos], "falhas": self._livro.verificar(),
-            "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""),
+            "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""), "nuvem": bool(self._nuvem.codigo()),
             "razao": self._livro._config("razao", ""), "cnpj": documentos.formatar(self._livro._config("cnpj", "")),
         }
 
@@ -182,6 +184,33 @@ class Api:
         if not novos:
             raise repetido
         return novos
+
+    # ---------- envio automático ----------
+    @ponte
+    def nuvem_criar(self, url, email, senha):
+        self._logado()
+        self._nuvem.conectar(novo_codigo(url, email, senha))
+
+    @ponte
+    def nuvem_entrar(self, codigo):
+        """Também funciona antes do login, para o segundo sócio ou um computador novo."""
+        self._nuvem.conectar("".join(str(codigo).split()))
+
+    @ponte
+    def nuvem_codigo(self):
+        self._logado()
+        return self._nuvem.codigo()
+
+    @ponte
+    def nuvem_sair(self):
+        self._logado()
+        self._nuvem.desconectar()
+
+    @ponte
+    def nuvem_sincronizar(self, confirmar=False):
+        if self._livro.socios():
+            self._logado()
+        return self._nuvem.sincronizar(confirmar is True)
 
     # ---------- livro-caixa ----------
     def _gerar_livro(self, mes, formato):
@@ -335,6 +364,8 @@ def autoteste(saida):
                                          "forma": "Pix", "desc": "Cimento", "categoria": "Material", "nota": lido["dados"]["nota"]})
             assert r["ok"], r
             assert not api.painel()["dados"]["falhas"]
+            import ssl
+            assert ssl.create_default_context().get_ca_certs() is not None
             assert "zxing-cpp" in api.licencas()["dados"]
             assert api._gerar_livro("2026-01", "pdf").startswith(b"%PDF")
             api.sair()

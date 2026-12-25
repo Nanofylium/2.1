@@ -8,6 +8,7 @@
 | [cryptography](https://github.com/pyca/cryptography) | Assinaturas e senhas | Apache-2.0 ou BSD-3-Clause |
 | [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) | Lê o QR code e o código de barras da nota | Apache-2.0 |
 | [ofxparse](https://github.com/jseutter/ofxparse) | Lê o extrato do banco em OFX | MIT |
+| [PocketBase](https://github.com/pocketbase/pocketbase) | Servidor dos sócios, fora do `.exe` | MIT |
 | [ReportLab](https://www.reportlab.com/opensource/) | Livro-caixa em PDF | BSD-3-Clause |
 | Pillow e NumPy | Tratamento das fotos | MIT-CMU e BSD-3-Clause |
 | Barlow e Barlow Condensed | Letras | OFL-1.1, em `app/web/fontes/LICENSE-OFL.txt` |
