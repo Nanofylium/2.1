@@ -21,10 +21,14 @@ jobs:
         env:
           PYTHONUTF8: "1"
       - name: Gerar
-        run: >
-          pyinstaller --noconfirm --onefile --windowed --name CaixaAJ --icon app/web/logo.ico
-          --add-data "app/web;app/web" --collect-data rapidocr --collect-submodules rapidocr
-          --copy-metadata rapidocr executar.py
+        shell: pwsh
+        run: |
+          # O PyInstaller não encontra sozinho a DLL que o zxing-cpp traz em pasta separada
+          $libs = python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])"
+          pyinstaller --noconfirm --onefile --windowed --name CaixaAJ --icon app/web/logo.ico `
+            --add-data "app/web;app/web" --collect-data rapidocr --collect-submodules rapidocr --copy-metadata rapidocr `
+            --add-binary "$libs\zxing_cpp.libs\*.dll;zxing_cpp.libs" executar.py
+          if ($LASTEXITCODE -ne 0) { throw 'A geração falhou.' }
       - name: Testar o .exe
         shell: pwsh
         run: |
