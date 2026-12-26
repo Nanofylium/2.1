@@ -12,6 +12,9 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 - **Painel de BI:** gráficos do [Graphic Walker](https://github.com/Kanaries/graphic-walker) sobre os dados do caixa, dentro do programa e sem internet. Os sócios também montam os próprios gráficos.
 - **Análise automática:** a cada lançamento, procura obra que gastou mais do que recebeu, mês acima do normal, caixa perto de acabar, compras sem nota e limites legais, e põe na frente o gráfico que explica. São regras e contas fixas, não um modelo que conversa. Só lê, nunca altera registros, e dá o mesmo resultado para os dois sócios.
 - **Prestação de contas:** cada sócio assina o mês, de acordo ou com ressalva. Se algo mudar no mês, a assinatura perde a validade.
+- **Relatórios:** o PDF do mês vai cifrado ao outro sócio pelo próprio programa, sozinho, quando os dois assinam a prestação de contas. Quem recebe deixa um comprovante de abertura ao salvar o PDF.
+- **Blockchain:** cada relatório é registrado no Bitcoin pelo OpenTimestamps. Só sai um código embaralhado. A prova `.ots` pode ser conferida sem este programa.
+- **Assinatura digital:** o PDF pode ser assinado com certificado ICP-Brasil A1 ou pelo gov.br, fora do programa, e anexado.
 - **Livro-caixa do mês:** em PDF ou CSV, para o contador.
 - **Código da nota:** lê o QR code ou o código de barras e identifica quem emitiu, o número e o uso repetido da mesma nota. Não consulta a Receita.
 - **Banco:** compara o extrato OFX com o que foi declarado e mostra o que ficou de fora.
@@ -41,7 +44,7 @@ Em um computador novo: abra o arquivo mais recente do caixa e entre com a sua se
 | Alterar o arquivo OFX antes de importar | **Não é detectado.** Baixem o extrato direto do banco, de preferência cada sócio na sua vez |
 | Esquecer a senha | **Não há recuperação** |
 
-Os dados ficam em `%LOCALAPPDATA%\CaixaAJ`, sem criptografia: quem usa o mesmo usuário do Windows consegue ler. O código de conexão do servidor fica no mesmo lugar. Os arquivos `.ajcaixa` também podem ser lidos por quem os receber.
+Os dados ficam em `%LOCALAPPDATA%\CaixaAJ`, sem criptografia: quem usa o mesmo usuário do Windows consegue ler. O código de conexão do servidor fica no mesmo lugar. A pasta compartilhada e os arquivos `.ajcaixa` não são cifrados e podem ser lidos por quem os receber.
 
 ## Regras legais consideradas
 
@@ -54,6 +57,9 @@ Nenhum programa deixa a empresa "em conformidade" sozinho. Este apoia o controle
 | LC 123/2006, art. 26 (Simples Nacional): emitir nota e manter livro-caixa com movimento financeiro e bancário | Gera o livro-caixa e avisa quando falta a nota emitida | Emitir as notas e lançar tarifas, impostos, salários e retiradas |
 | ITG 2000: correção indica o motivo e o lançamento original | Os dois campos aparecem no livro | Assinaturas e formalidades dos livros oficiais |
 | MP 2.200-2/2001, art. 10, § 2º: assinatura fora da ICP-Brasil vale se aceita pelas partes | Termo aceito por cada sócio | Pode não ser aceita por terceiros ou pelo Fisco |
+| MP 2.200-2/2001, art. 10, § 1º: presunção de veracidade para quem assina com ICP-Brasil | Assina o relatório com certificado A1 | Ter o certificado e conferir em validar.iti.gov.br |
+| Código Civil, art. 107, e MP 2.200-2/2001, art. 10, § 2º: assinatura gov.br entre particulares | Aceita o PDF assinado no gov.br | A aceitação varia por caso. Alguns atos exigem ICP-Brasil ou cartório |
+| CPC, art. 369: provas por qualquer meio legal | Registro na blockchain prova a data e que o arquivo não mudou | Não prova autoria nem que os valores são verdadeiros. O juiz avalia cada caso |
 | Decreto 10.278/2020: requisitos para a cópia digital valer como original | **Não atende.** A foto é só apoio | Não descartar o papel |
 | Código Civil, arts. 1.020, 1.021 e 1.078: contas justificadas aos sócios, acesso aos livros e aprovação anual das contas | Os dois veem tudo, e cada um assina o mês | Aprovar as contas do ano até 30 de abril, na forma que o contador indicar para microempresa |
 | LC 123/2006, art. 3º: receita bruta de até R$ 360 mil por ano para microempresa | Avisa a partir de 80% do limite, pela soma das entradas | Apurar a receita pelas notas emitidas. Conferido em dezembro de 2026: o aumento do limite ainda não foi votado |
@@ -77,6 +83,8 @@ A cada envio ao GitHub, o fluxo em `.github/workflows/exe.yml` testa, gera e tes
 - `app/conferencia.py`: regras dos avisos
 - `app/analista.py`: análise automática e escolha dos gráficos
 - `painel/`: monta o painel de BI
+- `app/blockchain.py`: registro e conferência na blockchain
+- `app/certificado.py`: assinatura digital do PDF
 - `app/extrato.py`: extrato do banco
 - `app/nuvem.py`: envio automático
 - `servidor/`: servidor dos sócios

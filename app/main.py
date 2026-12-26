@@ -1,18 +1,21 @@
 """Janela do Caixa AJ e ponte entre a tela e o livro-caixa."""
 import base64
 import glob
+import hashlib
 import logging
 import os
 import re
 import sys
 import tempfile
+import threading
+import time
 from datetime import date, datetime
 
-from . import analista, conferencia, documentos, extrato, leitor, relatorio
+from . import analista, blockchain, certificado, conferencia, documentos, extrato, leitor, relatorio
 from .nuvem import Nuvem, novo_codigo
 from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
 
-VERSAO = "0.5.0"
+VERSAO = "0.6.0"
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 EXT = ".ajcaixa"
 
@@ -68,6 +71,8 @@ class Api:
         self._janela = None
         self._leituras = {}
         self._pendente = None
+        self._nos_pdfs, self._copias, self._tentou = {}, {}, {}
+        self._carimbando = threading.Lock()
 
     def _logado(self):
         if not self._livro.eu:
@@ -140,7 +145,6 @@ class Api:
             da_nota = documentos.da_chave(lido["chave"])
             lido["numero"] = da_nota["numero"]
             lido["cnpj"] = da_nota["cnpj"] or lido["cnpj"]
-        import hashlib
         h = hashlib.sha256(jpeg).hexdigest()
         self._leituras = {h: (jpeg, {k: lido[k] for k in ("valores", "data", "cnpj", "chave")})}
         return {"nota": h, **lido}
@@ -148,7 +152,7 @@ class Api:
     @ponte
     def registrar(self, tipo, dados):
         self._logado()
-        if not isinstance(dados, dict) or tipo in ("extrato", "ciencia"):
+        if not isinstance(dados, dict) or tipo not in ("entrada", "compra", "correcao", "justificativa"):
             raise Erro("Registro inválido.")
         dados = dict(dados)
         dados.pop("lido", None)
@@ -229,7 +233,7 @@ class Api:
             if c["mes"] == mes:
                 assinou[c["socio_id"]] = c  # vale a mais recente
         r["socios"] = [{"nome": s["nome"], "eu": s["id"] == self._livro.eu, "assinatura": assinou.get(s["id"]) and {
-            **{k: assinou[s["id"]][k] for k in ("em", "acordo", "motivo", "saldo")}, "vale": assinou[s["id"]]["selo"] == r["selo"]}}
+            **{k: assinou[s["id"]][k] for k in ("em", "acordo", "motivo", "saldo", "hash")}, "codigo": s["codigo"], "vale": assinou[s["id"]]["selo"] == r["selo"]}}
             for s in self._livro.socios().values()]
         r["encerrado"] = mes < date.today().isoformat()[:7]
         return r
@@ -249,6 +253,11 @@ class Api:
         if r["selo"] != selo:
             raise Erro("O mês mudou enquanto você olhava. Confira os novos valores e assine de novo.")
         self._livro.registrar("ciencia", {"mes": mes, "selo": selo, "saldo": r["final"], "acordo": acordo is True, "motivo": str(motivo or "")})
+        r = self._contas(mes)
+        if len(r["socios"]) == 2 and all(s["assinatura"] and s["assinatura"]["vale"] for s in r["socios"]):
+            self._emitir(mes)  # os dois assinaram: o relatório final sai sozinho
+            return True
+        return False
 
     def _assinaturas(self, mes):
         saida = []
@@ -259,11 +268,185 @@ class Api:
                 continue
             quando = datetime.fromisoformat(a["em"]).astimezone(relatorio.BRASILIA).strftime("%d/%m/%Y às %H:%M")
             texto = "de acordo" if a["acordo"] else f"com ressalva: {a['motivo']}"
-            saida.append(f"{s['nome']}: {texto}. Assinado em {quando}." + ("" if a["vale"] else " O mês mudou depois desta assinatura."))
+            saida.append(f"{s['nome']}: {texto}. Assinado em {quando}. Código do sócio {a['codigo']}, registro {a['hash'][:16]}." + ("" if a["vale"] else " O mês mudou depois desta assinatura."))
         return saida
 
+    # ---------- relatórios ----------
+    def _emitir(self, mes):
+        r = self._contas(mes)
+        if not r["encerrado"]:
+            raise Erro("Só dá para enviar o relatório de um mês que já terminou.")
+        ultimo = max((x["em"] for x in self._livro.do_tipo("relatorio") if x["mes"] == mes and x["selo"] == r["selo"] and x["origem"] == "programa"), default="")
+        if ultimo and all(c["em"] <= ultimo for c in self._livro.do_tipo("ciencia") if c["mes"] == mes):
+            raise Erro("Este relatório já foi enviado, e nada mudou desde então.")
+        pdf = self._gerar_livro(mes, "pdf", [
+            f"Selo do mês: {r['selo']}",
+            "Os sócios aceitaram, ao criar o acesso, a assinatura eletrônica deste programa como prova de autoria e integridade entre eles "
+            "(MP 2.200-2/2001, art. 10, § 2º). Cada registro é assinado com a chave pessoal do sócio (Ed25519)."])
+        self._guardar_pdf(mes, r["selo"], pdf, "programa", "")
+
+    def _guardar_pdf(self, mes, selo, pdf, origem, base):
+        if len(pdf) > FOTO_MAXIMA:
+            raise Erro("O PDF é grande demais. O limite é 5 MB.")
+        if any(r["arquivo"] == hashlib.sha256(pdf).hexdigest() for r in self._livro.do_tipo("relatorio")):
+            raise Erro("Este PDF já está nos relatórios.")
+        dados = {"mes": mes, "selo": selo, "arquivo": self._livro.guardar_foto(pdf), "origem": origem, "base": base}
+        self._livro.registrar("relatorio", dados)
+
+    def _relatorio(self, ref):
+        r = next((r for r in self._livro.do_tipo("relatorio") if r["hash"] == ref), None)
+        if not r:
+            raise Erro("Relatório não encontrado.")
+        return r, self._livro.foto(r["arquivo"])
+
+    def _carimbos(self):
+        """O melhor registro em blockchain de cada relatório: com bloco, se houver."""
+        melhor = {}
+        for c in self._livro.do_tipo("carimbo"):
+            if c["ref"] not in melhor or (c["bloco"] and not melhor[c["ref"]]["bloco"]):
+                melhor[c["ref"]] = c
+        return melhor
+
+    @ponte
+    def relatorios(self):
+        self._logado()
+        carimbos, aberturas, selos = self._carimbos(), self._livro.do_tipo("abertura"), {}
+        lista = self._livro.do_tipo("relatorio")
+        saida, por_hash = [], {r["hash"]: r for r in lista}
+        for r in lista:
+            if r["mes"] not in selos:
+                selos[r["mes"]] = self._contas(r["mes"])["selo"]
+            if r["hash"] not in self._nos_pdfs:
+                try:
+                    self._nos_pdfs[r["hash"]] = [] if r["origem"] == "programa" else certificado.assinaturas(self._livro.foto(r["arquivo"]))
+                except Erro as e:
+                    self._nos_pdfs[r["hash"]] = [{"nome": str(e), "icp": False, "integra": False, "quando": ""}]
+            if r["hash"] not in self._copias:
+                base = por_hash.get(r["base"])
+                self._copias[r["hash"]] = not base or self._livro.foto(r["arquivo"]).startswith(self._livro.foto(base["arquivo"]))
+            c = carimbos.get(r["hash"])
+            saida.append({**{k: r[k] for k in ("hash", "mes", "origem", "socio", "em", "arquivo")}, "meu": r["socio_id"] == self._livro.eu, "atual": r["selo"] == selos[r["mes"]],
+                          "aberto": [{"socio": a["socio"], "em": a["em"]} for a in aberturas if a["ref"] == r["hash"]], "assinado": self._nos_pdfs[r["hash"]], "copia": self._copias[r["hash"]],
+                          "carimbo": c and {"bloco": c["bloco"], "quando": c["quando"], "em": c["em"]}})
+        return {"lista": sorted(saida, key=lambda r: (r["mes"], r["em"]), reverse=True), "blockchain": self._livro._config("blockchain", "1") == "1"}
+
+    @ponte
+    def enviar_relatorio(self, mes):
+        self._logado()
+        self._emitir(mes)
+
+    @ponte
+    def salvar_relatorio(self, ref, prova=False):
+        """Salva o PDF ou a prova da blockchain. Quem recebeu deixa registrado que abriu."""
+        self._logado()
+        import webview
+        r, dados = self._relatorio(ref)
+        nome = f"relatorio-{r['mes']}-{r['hash'][:6]}.pdf"
+        if prova:
+            c = self._carimbos().get(ref)
+            if not c:
+                raise Erro("Este relatório ainda não foi registrado na blockchain.")
+            nome, dados = nome + ".ots", base64.b64decode(c["prova"])
+        c = self._dialogo(webview.FileDialog.SAVE, save_filename=nome)
+        if not c:
+            return False
+        fim = ".ots" if prova else ".pdf"
+        try:
+            gravar_arquivo(c if c.lower().endswith(fim) else c + fim, dados)
+        except OSError:
+            raise Erro("Não consegui salvar. Feche o arquivo se ele estiver aberto.") from None
+        if not prova and r["socio_id"] != self._livro.eu and not any(a["ref"] == ref and a["socio_id"] == self._livro.eu for a in self._livro.do_tipo("abertura")):
+            self._livro.registrar("abertura", {"ref": ref})
+        return True
+
+    def _ler_arquivo(self, tipo, maximo):
+        import webview
+        c = self._dialogo(webview.FileDialog.OPEN, file_types=(tipo,))
+        if not c:
+            return None
+        if os.path.getsize(c) > maximo:
+            raise Erro("O arquivo é grande demais.")
+        with open(c, "rb") as f:
+            return f.read()
+
+    @ponte
+    def assinar_relatorio(self, ref, senha):
+        self._logado()
+        r, pdf = self._relatorio(ref)
+        pfx = self._ler_arquivo("Certificado A1 (*.pfx;*.p12)", 1024 * 1024)
+        if pfx is None:
+            return False
+        self._guardar_pdf(r["mes"], r["selo"], certificado.assinar(pdf, pfx, str(senha)), "certificado", ref)
+        return True
+
+    @ponte
+    def anexar_assinado(self, ref):
+        self._logado()
+        r, _ = self._relatorio(ref)
+        pdf = self._ler_arquivo("PDF assinado (*.pdf)", FOTO_MAXIMA)
+        if pdf is None:
+            return False
+        quem = certificado.assinaturas(pdf)
+        if not quem or not all(q["integra"] for q in quem):
+            raise Erro("Não encontrei uma assinatura digital válida neste PDF. Assine em assinador.iti.br e escolha o arquivo baixado de lá.")
+        self._guardar_pdf(r["mes"], r["selo"], pdf, "anexado", ref)
+        return True
+
+    @ponte
+    def usar_blockchain(self, ligado):
+        self._logado()
+        self._livro._gravar_config("blockchain", "1" if ligado is True else "0")
+
+    @ponte
+    def carimbar(self):
+        """Registra o que falta e busca o bloco do que está esperando. A tela chama de tempos em tempos."""
+        self._logado()
+        if self._livro._config("blockchain", "1") != "1" or not self._carimbando.acquire(blocking=False):
+            return 0
+        feitos = 0
+        try:
+            carimbos, agora = self._carimbos(), time.monotonic()
+            for r in self._livro.do_tipo("relatorio"):
+                c, ref = carimbos.get(r["hash"]), r["hash"]
+                espera = 3600 if c else 300
+                if (c and c["bloco"]) or agora - self._tentou.get(ref, -espera) < espera:
+                    continue
+                self._tentou[ref] = agora
+                try:
+                    if not c:
+                        prova, bloco = blockchain.registrar(bytes.fromhex(r["arquivo"])), None
+                    else:
+                        prova = blockchain.completar(base64.b64decode(c["prova"]))
+                        bloco = blockchain.conferir(prova)
+                        if not bloco:
+                            continue
+                    self._livro.registrar("carimbo", {"ref": ref, "prova": base64.b64encode(prova).decode(), "bloco": bloco[0] if bloco else 0, "quando": bloco[1] if bloco else ""})
+                    feitos += 1
+                except (blockchain.SemRede, blockchain.ProvaInvalida) as e:
+                    logging.error("blockchain: %s", e)
+        finally:
+            self._carimbando.release()
+        return feitos
+
+    @ponte
+    def conferir_carimbo(self, ref):
+        """Refaz a conferência com o bloco do Bitcoin, sem confiar no que o outro computador registrou."""
+        self._logado()
+        c = self._carimbos().get(ref)
+        if not c or not c["bloco"]:
+            raise Erro("O bloco ainda não saiu. Costuma levar algumas horas.")
+        try:
+            bloco = blockchain.conferir(base64.b64decode(c["prova"]))
+        except blockchain.SemRede:
+            raise Erro("Sem conexão com os sites que mostram os blocos do Bitcoin.") from None
+        except blockchain.ProvaInvalida:
+            bloco = None
+        if not bloco:
+            raise Erro("A prova não confere com o bloco do Bitcoin.")
+        return {"bloco": bloco[0], "quando": bloco[1]}
+
     # ---------- livro-caixa ----------
-    def _gerar_livro(self, mes, formato):
+    def _gerar_livro(self, mes, formato, final_do_mes=()):
         ano, m = _ano_mes(mes)
         if formato not in ("csv", "pdf"):
             raise Erro("Formato inválido.")
@@ -272,7 +455,7 @@ class Api:
         dados = relatorio.montar(self._livro.lancamentos(), ano, m)
         if formato == "csv":
             return relatorio.em_csv(*dados)
-        return relatorio.em_pdf(*dados, ano, m, self._livro._config("razao", "") or "AJ Serviços de Construção", self._livro._config("cnpj", ""), self._assinaturas(mes))
+        return relatorio.em_pdf(*dados, ano, m, self._livro._config("razao", "") or "AJ Serviços de Construção", self._livro._config("cnpj", ""), self._assinaturas(mes), final_do_mes)
 
     @ponte
     def livro_caixa(self, mes, formato):
@@ -417,13 +600,26 @@ def autoteste(saida):
             assert ssl.create_default_context().get_ca_certs() is not None
             assert "zxing-cpp" in api.licencas()["dados"] and "graphic-walker" in api.licencas()["dados"]
             assert api._gerar_livro("2026-01", "pdf").startswith(b"%PDF")
+            # Certificado de teste, criado na hora
+            from cryptography import x509
+            from cryptography.hazmat.primitives import hashes, serialization
+            from cryptography.hazmat.primitives.asymmetric import rsa
+            from cryptography.hazmat.primitives.serialization import pkcs12
+            k, n = rsa.generate_private_key(65537, 2048), x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "TESTE")])
+            cert = x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(k.public_key()).serial_number(5).not_valid_before(
+                datetime(2026, 1, 1)).not_valid_after(datetime(2099, 1, 1)).sign(k, hashes.SHA256())
+            pfx = pkcs12.serialize_key_and_certificates(b"a", k, cert, None, serialization.BestAvailableEncryption(b"123"))
+            pdf = certificado.assinar(api._gerar_livro("2026-01", "pdf"), pfx, "123", exigir_icp=False)
+            res["pdf_assinado"] = certificado.assinaturas(pdf)
+            assert res["pdf_assinado"][0]["integra"]
+            r = api.enviar_relatorio("2026-01")
+            assert r["ok"] and len(api.relatorios()["dados"]["lista"]) == 1, r
             analise = api.painel()["dados"]["analise"]
             api.sair()
             j = webview.create_window("autoteste", os.path.join(WEB, "index.html"), js_api=api, hidden=True)
             api._janela = j
 
             def olhar():
-                import time
                 try:
                     for _ in range(60):
                         res["tela"] = j.evaluate_js("document.body.dataset.pronto||''")

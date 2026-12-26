@@ -8,6 +8,12 @@ const hoje = () => {
   const d = new Date();
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 };
+const mesPassado = () => {
+  const d = new Date();
+  d.setDate(0);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+};
+const nomeMes = m => m.split('-').reverse().join('/');
 // "1.234,56", "1234,56" e "1234.56" viram centavos; qualquer outra coisa é inválida
 const cent = t => {
   t = t.replace(/R\$|\s/g, '');
@@ -72,6 +78,7 @@ async function abrir() {
   location.hash = 'caixa';
   await pinta();
   await enviar(true);
+  carimbar();
 }
 $('f-entrar').addEventListener('submit', e => {
   e.preventDefault();
@@ -100,8 +107,8 @@ async function sair() {
   vistos = null;
   limpaGraficos();
   CONTAS = null;
-  $('t-res').innerHTML = '';
-  ['fe', 'fc', 'fd', 'fj', 'fn', 'fk', 'ft'].forEach(f => $(f).reset());
+  $('t-res').innerHTML = $('z-lista').innerHTML = '';
+  ['fe', 'fc', 'fd', 'fj', 'fn', 'fk', 'ft', 'fp', 'fz'].forEach(f => $(f).reset());
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   limpaNota();
   await porta();
@@ -113,7 +120,7 @@ let parado = Date.now();
 setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(sair); }, 15000);
 
 /* ---------- telas ---------- */
-const VISTAS = ['caixa', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'socios'];
+const VISTAS = ['caixa', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'relatorios', 'socios'];
 function rota() {
   const h = VISTAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'caixa';
   VISTAS.forEach(v => { $('v-' + v).hidden = v !== h; });
@@ -123,9 +130,10 @@ function rota() {
     on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   });
   if (!$('r-mes').value) $('r-mes').value = hoje().slice(0, 7);
+  if (!$('z-mes').value) $('z-mes').value = mesPassado();
   for (const i of ['e-data', 'c-data']) if (!$(i).value) $(i).value = hoje();
   scrollTo(0, 0);
-  if (P) (h === 'painel' ? graficos() : h === 'livro' ? contas() : Promise.resolve()).catch(e => toast(e.message));
+  if (P) (h === 'painel' ? graficos() : h === 'livro' ? contas() : h === 'relatorios' ? relatorios() : Promise.resolve()).catch(e => toast(e.message));
 }
 addEventListener('hashchange', rota);
 
@@ -187,6 +195,7 @@ async function pinta() {
   depois();
   analise();
   if (!$('v-livro').hidden) await contas();
+  if (!$('v-relatorios').hidden) await relatorios();
 }
 function lista() {
   if (!P) return;
@@ -450,10 +459,11 @@ async function contas() {
 $('r-mes').addEventListener('change', () => contas().catch(e => toast(e.message)));
 async function assinar(acordo, motivo) {
   if (!CONTAS) throw new Error('Escolha o mês.');
-  await api('assinar_contas', CONTAS.mes, CONTAS.selo, acordo, motivo);
+  const saiu = await api('assinar_contas', CONTAS.mes, CONTAS.selo, acordo, motivo);
   await pinta();
-  toast('Mês assinado. O outro sócio vai ver a sua assinatura.');
+  toast(saiu ? 'Os dois assinaram. O relatório final foi gerado e está em Relatórios.' : 'Mês assinado. O outro sócio vai ver a sua assinatura.');
   await enviar();
+  if (saiu) carimbar();
 }
 $('t-sim').addEventListener('click', () => agir(() => assinar(true, '')));
 $('t-nao').addEventListener('click', () => { $('ft').reset(); $('t-err').textContent = ''; $('dt').showModal(); });
@@ -462,6 +472,67 @@ $('ft').addEventListener('submit', e => {
   e.preventDefault();
   agir(async () => { await assinar(false, $('t-motivo').value); $('dt').close(); }, 't-err');
 });
+
+/* ---------- relatórios ---------- */
+let refPdf = null;
+const FEITO = {programa: 'Relatório do programa', certificado: 'Assinado com certificado digital', anexado: 'Assinado fora do programa e anexado'};
+function blocoTxt(c, usa) {
+  if (!c) return usa ? 'Blockchain: ainda não registrado. O programa tenta sozinho quando há internet.' : 'Blockchain: desligada.';
+  return c.bloco ? `Blockchain: confirmado no bloco ${c.bloco.toLocaleString('pt-BR')} do Bitcoin, em ${quando(c.quando)}.` : `Blockchain: enviado em ${quando(c.em)}, esperando o bloco. Costuma levar algumas horas.`;
+}
+async function relatorios() {
+  const r = await api('relatorios');
+  if (!P) return;
+  $('z-bc').checked = r.blockchain;
+  $('z-canal').textContent = P.nuvem ? 'Chega ao outro sócio pelo servidor, cifrado.' : P.pasta ? 'Vai pela pasta compartilhada de vocês. Quem tem acesso à pasta consegue ler.' : 'O envio sozinho precisa do servidor ou da pasta compartilhada. Ligue em Sócios. Sem isso, o relatório vai no arquivo do caixa.';
+  $('z-lista').innerHTML = r.lista.map(x => `<div class="rel"><b>${nomeMes(x.mes)}, ${FEITO[x.origem].toLowerCase()}</b><p>${x.meu ? 'Enviado por você' : 'Recebido de ' + esc(x.socio)} em ${quando(x.em)}.${x.atual ? '' : ' <b class="nivel atencao">O mês mudou depois deste relatório.</b>'}</p>` +
+    (x.copia ? '' : '<p class="nivel atencao">Este arquivo não é uma cópia exata do relatório original. Confira os valores.</p>') +
+    x.assinado.map(a => `<p>${a.integra ? 'Assinatura' : 'Assinatura inválida'}: ${esc(a.nome)}${a.quando ? ', em ' + quando(a.quando) : ''}.${a.integra && a.icp ? ' O certificado informa ICP-Brasil.' : ''}</p>`).join('') +
+    `<p class="soft">${x.aberto.length ? x.aberto.map(a => `Aberto por ${esc(a.socio)} em ${quando(a.em)}.`).join(' ') : x.meu ? 'O outro sócio ainda não abriu.' : 'Você ainda não abriu. Ao salvar o PDF, o outro sócio recebe a confirmação.'}</p><p class="soft">${blocoTxt(x.carimbo, r.blockchain)}</p>` +
+    `<div class="act"><button data-z="pdf" data-r="${x.hash}">Salvar PDF</button>${x.carimbo ? `<button data-z="ots" data-r="${x.hash}">Salvar prova</button>` : ''}${x.carimbo?.bloco ? `<button data-z="ver" data-r="${x.hash}">Conferir bloco</button>` : ''}<button data-z="icp" data-r="${x.hash}">Assinar com certificado</button><button data-z="anexo" data-r="${x.hash}">Anexar PDF assinado</button></div></div>`).join('') ||
+    '<p class="soft">Nenhum relatório ainda.</p>';
+}
+async function aposRelatorio(msg) {
+  await pinta();
+  toast(msg);
+  await enviar();
+  carimbar();
+}
+// Roda por fora das outras ações: os sites da blockchain podem demorar
+async function carimbar() {
+  if (!P) return;
+  const n = await api('carimbar').catch(() => 0);
+  if (n && P && !ocupado) { await pinta(); await enviar(true); }
+}
+setInterval(carimbar, 300000);
+$('fz').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => { await api('enviar_relatorio', $('z-mes').value); await aposRelatorio(P.nuvem || P.pasta ? 'Relatório enviado.' : 'Relatório gerado. Falta ligar o envio em Sócios.'); }, 'z-err');
+});
+$('z-lista').addEventListener('click', e => {
+  const b = e.target.closest('[data-z]');
+  if (!b) return;
+  const ref = b.dataset.r;
+  if (b.dataset.z === 'icp') { refPdf = ref; $('fp').reset(); $('p-err').textContent = ''; $('dp').showModal(); return; }
+  agir(async () => {
+    if (b.dataset.z === 'pdf' && await api('salvar_relatorio', ref, false)) { await pinta(); toast('Relatório salvo.'); await enviar(); }
+    if (b.dataset.z === 'ots' && await api('salvar_relatorio', ref, true)) toast('Prova salva. Guarde junto com o PDF. Ela pode ser conferida em opentimestamps.org.');
+    if (b.dataset.z === 'ver') { const c = await api('conferir_carimbo', ref); toast(`A prova confere: bloco ${c.bloco}, ${quando(c.quando)}.`); }
+    if (b.dataset.z === 'anexo' && await api('anexar_assinado', ref)) await aposRelatorio('PDF assinado anexado.');
+  });
+});
+$('p-x').addEventListener('click', () => $('dp').close());
+$('fp').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    const s = $('p-senha').value;
+    $('p-senha').value = '';
+    if (!await api('assinar_relatorio', refPdf, s)) return;
+    $('dp').close();
+    await aposRelatorio('PDF assinado com o certificado.');
+  }, 'p-err');
+});
+$('z-bc').addEventListener('change', () => agir(async () => { await api('usar_blockchain', $('z-bc').checked); await relatorios(); carimbar(); }));
 
 /* ---------- livro-caixa ---------- */
 const livro = formato => agir(async () => {
@@ -522,6 +593,8 @@ function estadoNuvem() {
 const NOMES = {entrada: 'registrou uma entrada de', compra: 'declarou uma compra de', correcao: 'corrigiu um lançamento para'};
 function novidade(l) {
   const x = l[l.length - 1];
+  if (x.tipo === 'ciencia') return `${x.socio} assinou a prestação de contas de ${nomeMes(x.mes)}.`;
+  if (x.tipo === 'relatorio') return `${x.socio} enviou o relatório de ${nomeMes(x.mes)}. Veja em Relatórios.`;
   return `${x.socio} ${NOMES[x.tipo]} ${R(x.valor)}${x.quem ? ' (' + x.quem + ')' : ''}.` + (l.length > 1 ? ` E mais ${l.length - 1}.` : '');
 }
 async function nuvem(confirmar) {

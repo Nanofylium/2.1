@@ -86,7 +86,7 @@ def em_csv(anterior, linhas, final):
     return s.getvalue().encode("utf-8-sig")
 
 
-def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=()):
+def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=(), final_do_mes=()):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
@@ -116,7 +116,7 @@ def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=()):
         Paragraph(escape(empresa), ParagraphStyle("e", fontName="Helvetica-Bold", fontSize=14, leading=18)),
         p(f"CNPJ {formatar(cnpj)}" if cnpj else "CNPJ não informado"),
         Paragraph(titulo, ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11, leading=18)), tab, Spacer(1, 6 * mm),
-        *([p("Prestação de contas entre os sócios (assinatura eletrônica do Caixa AJ)", n), *map(p, assinaturas)] if assinaturas else []), Spacer(1, 16 * mm),
+        *([p("Prestação de contas entre os sócios (assinatura eletrônica do Caixa AJ)", n), *map(p, assinaturas)] if assinaturas else []), *map(p, final_do_mes), Spacer(1, 16 * mm),
         Table([["_" * 45, "_" * 45, "_" * 45], ["Sócio", "Sócio", "Contador e CRC"]], style=[("ALIGN", (0, 0), (-1, -1), "CENTER"), ("FONTSIZE", (0, 0), (-1, -1), 8)]),
     ], onFirstPage=rodape, onLaterPages=rodape)
     return s.getvalue()

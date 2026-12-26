@@ -10,6 +10,7 @@
 | [ofxparse](https://github.com/jseutter/ofxparse) | Lê o extrato do banco em OFX | MIT |
 | [Graphic Walker](https://github.com/Kanaries/graphic-walker) | Painel de BI | Apache-2.0 |
 | [PocketBase](https://github.com/pocketbase/pocketbase) | Servidor dos sócios, fora do `.exe` | MIT |
+| [pyHanko](https://github.com/MatthiasValvekens/pyHanko) | Assina PDF com certificado digital | MIT |
 | [ReportLab](https://www.reportlab.com/opensource/) | Livro-caixa em PDF | BSD-3-Clause |
 | Pillow e NumPy | Tratamento das fotos | MIT-CMU e BSD-3-Clause |
 | Barlow e Barlow Condensed | Letras | OFL-1.1, em `app/web/fontes/LICENSE-OFL.txt` |
@@ -17,6 +18,8 @@
 O texto completo das licenças, inclusive das dependências indiretas, vai dentro do `.exe`, em Sócios, "Licenças dos projetos usados".
 
 O Graphic Walker entra com mudanças, todas em `painel/gerar.mjs`: sem mapas, sem folha de estilo externa e com textos em português. Os mapas saíram porque dependem do react-leaflet, cuja licença (Hippocratic) não é de código aberto. A geração do painel para se aparecer um pacote com licença fora da lista aceita.
+
+O registro em blockchain segue o formato aberto do [OpenTimestamps](https://opentimestamps.org). O código é próprio (`app/blockchain.py`), porque a biblioteca Python deles é LGPL.
 
 Por escolha, o projeto não usa bibliotecas Python GPL, que obrigariam a distribuir o programa inteiro sob a mesma licença. O ofxtools ficou de fora por isso.
 

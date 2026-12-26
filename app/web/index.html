@@ -10,7 +10,7 @@
 </div></div>
 <div class="app" id="app" hidden>
 <aside><img alt="AJ Serviços de Construção" src="logo.jpg">
-<nav><a href="#caixa">Caixa</a><a href="#painel">Painel</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#banco">Banco</a><a href="#livro">Livro-caixa</a><a href="#socios">Sócios</a></nav>
+<nav><a href="#caixa">Caixa</a><a href="#painel">Painel</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#banco">Banco</a><a href="#livro">Livro-caixa</a><a href="#relatorios">Relatórios</a><a href="#socios">Sócios</a></nav>
 <div class="who"><p class="soft" style="margin:0 0 8px">Sócio: <b id="nome"></b></p><button id="b-sair">Sair</button></div></aside>
 <main>
 <p class="bad" id="faixa-falha" role="alert" hidden></p>
@@ -57,6 +57,11 @@
  <div class="sep"><h2>Prestação de contas</h2><p class="soft">Cada sócio confere o mês escolhido acima e assina com a própria senha de acesso. Se algo mudar no mês depois, a assinatura perde a validade e o programa avisa.</p><div id="t-res"></div><div class="act" style="margin:16px 0 0"><button class="pri" id="t-sim">Estou de acordo</button><button id="t-nao">Assinar com ressalva</button></div></div>
  <div class="sep"><h2>Dados da empresa</h2><form id="fr" novalidate><label>Razão social<input id="r-razao" maxlength="150"></label><label>CNPJ<input id="r-cnpj" maxlength="18"></label><p class="err w" id="r2-err" role="alert"></p><div class="w"><button>Salvar dados</button></div></form></div>
  <div class="sep"><h2>O que o contador precisa saber</h2><p class="soft">Este livro é um controle da empresa. Só contém o que os sócios registraram: tarifas, impostos, salários e retiradas também precisam ser lançados. Ele não substitui a escrituração do contador, a emissão de notas nem as declarações à Receita.</p></div></section>
+<section id="v-relatorios" hidden><h1>Relatórios</h1><p class="soft">O relatório do mês vai cifrado, de programa para programa. Quando os dois sócios assinam a prestação de contas, ele é enviado sozinho.</p>
+ <form id="fz" novalidate><label class="w">Mês<input type="month" id="z-mes"></label><p class="err w" id="z-err" role="alert"></p><div class="act w" style="margin:0"><button class="pri">Enviar relatório ao outro sócio</button></div></form><p class="soft" id="z-canal" style="margin-top:12px"></p>
+ <h2 style="margin-top:30px">Enviados e recebidos</h2><div id="z-lista"></div>
+ <div class="sep"><h2>Blockchain</h2><label class="aceite"><input type="checkbox" id="z-bc"> Registrar cada relatório na blockchain do Bitcoin</label><p class="soft" style="margin-top:10px">Só sai um código embaralhado, sem valores nem nomes. Ele prova que o arquivo existia naquela data e não mudou. Não prova quem assinou nem se os valores são reais. Um registro feito não pode ser desfeito.</p></div>
+ <div class="sep"><h2>Para valer fora da empresa</h2><p class="soft">Assine o PDF com certificado digital ICP-Brasil, ou salve o PDF, assine de graça em assinador.iti.br com a conta gov.br prata ou ouro e anexe aqui o arquivo assinado. Qualquer pessoa confere as assinaturas em validar.iti.gov.br. Para o contador, salve o PDF e entregue pelo sistema dele ou em mãos.</p></div></section>
 <section id="v-socios" hidden><h1>Sócios</h1><p class="soft">Cada computador guarda o histórico completo. Troque o arquivo do caixa com o outro sócio para os dois verem os mesmos lançamentos.</p>
  <div id="s-lista"></div>
  <div class="sep"><h2>Envio automático</h2><p class="soft" id="n-estado"></p>
@@ -74,6 +79,7 @@
 <dialog id="dj"><h2>Justificar movimento</h2><p class="soft" id="j-info"></p><form id="fj" novalidate><label>Motivo<input id="j-motivo" maxlength="500"><small>Exemplo: saque, fatura do cartão ou transferência entre contas da empresa.</small></label><p class="err" id="j-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Registrar</button><button type="button" id="j-x">Cancelar</button></div></form></dialog>
 <dialog id="de" class="cheio"><div class="topo"><h2>Montar gráficos</h2><button id="de-x">Fechar</button></div><p class="soft">Arraste os campos para os eixos. Nada aqui altera o caixa.</p><div id="de-gw"></div></dialog>
 <dialog id="dt"><h2>Assinar com ressalva</h2><form id="ft" novalidate><label>O que não está certo<textarea id="t-motivo" rows="4" maxlength="500"></textarea></label><p class="err" id="t-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Assinar</button><button type="button" id="t-x">Cancelar</button></div></form></dialog>
+<dialog id="dp"><h2>Assinar com certificado</h2><p class="soft">Funciona com certificado A1, em arquivo .pfx ou .p12. A senha é usada só agora e não fica guardada.</p><form id="fp" novalidate><label>Senha do certificado<input type="password" id="p-senha" autocomplete="off"></label><p class="err" id="p-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Escolher certificado e assinar</button><button type="button" id="p-x">Cancelar</button></div></form></dialog>
 <dialog id="dl" style="width:min(820px,calc(100vw - 32px))"><h2>Licenças</h2><pre class="lic" id="dl-t"></pre><button id="dl-x">Fechar</button></dialog>
 <dialog id="df" style="width:min(820px,calc(100vw - 32px))"><img class="foto" id="df-img" alt="Foto da nota fiscal"><button id="df-x">Fechar</button></dialog>
 <script src="tela.js"></script></body></html>

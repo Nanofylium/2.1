@@ -19,6 +19,16 @@ jobs:
       - run: python -m pytest -q tests/test_servidor.py
         env:
           POCKETBASE: ./pocketbase
+  blockchain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true  # depende de sites de fora
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python tests/ao_vivo.py
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -53,7 +63,7 @@ jobs:
           # O PyInstaller não encontra sozinho a DLL que o zxing-cpp traz em pasta separada
           $libs = python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])"
           pyinstaller --noconfirm --onefile --windowed --name CaixaAJ --icon app/web/logo.ico `
-            --add-data "app/web;app/web" --collect-data rapidocr --collect-submodules rapidocr --copy-metadata rapidocr `
+            --add-data "app/web;app/web" --collect-data rapidocr --collect-submodules rapidocr --copy-metadata rapidocr --collect-submodules pyhanko --collect-data pyhanko `
             --add-binary "$libs\zxing_cpp.libs\*.dll;zxing_cpp.libs" executar.py
           if ($LASTEXITCODE -ne 0) { throw 'A geração falhou.' }
       - name: Testar o .exe

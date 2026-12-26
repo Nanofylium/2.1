@@ -22,12 +22,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-from . import documentos
+from . import blockchain, documentos
 
 MAX_SOCIOS = 2
 TERMO = 1  # versão do termo de uso aceito por cada sócio
 CATEGORIAS = ("Material", "Serviço de terceiros", "Salários e encargos", "Impostos e taxas", "Tarifa bancária",
               "Aluguel e equipamentos", "Combustível e transporte", "Retirada de sócio", "Outros")
+ORIGENS = ("programa", "certificado", "anexado")
 SENHA_MINIMA = 10
 VALOR_MAXIMO = 10**11  # centavos
 PACOTE_MAXIMO = 512 * 1024 * 1024
@@ -116,6 +117,11 @@ def _fiscal(d):
     return {"doc": _texto(d, "doc", "número da nota", 60, obrigatorio=False), "cnpj": cnpj}
 
 
+def anexo(dados):
+    """Foto da nota ou PDF que acompanha o registro."""
+    return dados.get("nota") or dados.get("arquivo")
+
+
 def _hash_valido(v):
     return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
 
@@ -185,6 +191,29 @@ def limpar(tipo, d):
         if not _hash_valido(d.get("ref")) or type(d.get("item")) is not int or not 0 <= d["item"] < 5000:
             raise Erro("Movimento não encontrado.")
         return {"ref": d["ref"], "item": d["item"], "motivo": _texto(d, "motivo", "motivo", 500)}
+    if tipo == "relatorio":
+        if not isinstance(d.get("mes"), str) or not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", d["mes"]) or not _hash_valido(d.get("selo")):
+            raise Erro("Mês inválido.")
+        base = d.get("base") or ""
+        if not _hash_valido(d.get("arquivo")) or d.get("origem") not in ORIGENS or (base and not _hash_valido(base)) or bool(base) == (d["origem"] == "programa"):
+            raise Erro("Relatório inválido.")
+        return {"mes": d["mes"], "selo": d["selo"], "arquivo": d["arquivo"], "origem": d["origem"], "base": base}
+    if tipo == "abertura":
+        if not _hash_valido(d.get("ref")):
+            raise Erro("Relatório não encontrado.")
+        return {"ref": d["ref"]}
+    if tipo == "carimbo":
+        bloco, quando = d.get("bloco"), d.get("quando")
+        try:
+            prova = base64.b64decode(d["prova"], validate=True)
+            alturas = blockchain.alturas(prova)
+            if not _hash_valido(d.get("ref")) or type(bloco) is not int or (bloco and bloco not in alturas):
+                raise ValueError
+            if quando if not bloco else datetime.fromisoformat(quando).utcoffset() is None:
+                raise ValueError
+        except (KeyError, ValueError, TypeError, RecursionError):
+            raise Erro("Registro em blockchain inválido.") from None
+        return {"ref": d["ref"], "prova": d["prova"], "bloco": bloco, "quando": quando}
     if tipo == "ciencia":
         if not isinstance(d.get("mes"), str) or not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", d["mes"]) or not _hash_valido(d.get("selo")):
             raise Erro("Mês inválido.")
@@ -337,7 +366,8 @@ class Livro:
         return h
 
     def registrar(self, tipo, dados):
-        if tipo not in ("entrada", "compra", "correcao", "extrato", "justificativa", "ciencia"):
+        if tipo not in ("entrada", "compra", "correcao", "extrato", "justificativa", "ciencia",
+                        "relatorio", "abertura", "carimbo"):
             raise Erro("Tipo de registro desconhecido.")
         with self.trava, self._transacao():
             limpo = limpar(tipo, dados)
@@ -358,11 +388,30 @@ class Livro:
                     raise Erro("Só dá para assinar um mês que já terminou.")
                 if any(c["selo"] == limpo["selo"] and c["socio_id"] == self.eu for c in self.do_tipo("ciencia")):
                     raise Erro("Você já assinou este mês, e nada mudou desde então.")
+            if tipo in ("relatorio", "abertura", "carimbo"):
+                self._referencias([{"tipo": tipo, "dados": limpo}], {r["hash"]: r for r in self.do_tipo("relatorio")})
+                if tipo == "relatorio" and self.foto(limpo["arquivo"]) is None:
+                    raise Erro("O PDF não foi encontrado.")
+                if tipo == "abertura" and any(a["ref"] == limpo["ref"] and a["socio_id"] == self.eu for a in self.do_tipo("abertura")):
+                    raise Erro("A abertura já foi registrada.")
             if tipo == "justificativa":
                 e = next((e for e in self.do_tipo("extrato") if e["hash"] == limpo["ref"]), None)
                 if not e or limpo["item"] >= len(e["itens"]):
                     raise Erro("Movimento não encontrado.")
             return self._acrescentar(tipo, limpo)
+
+    @staticmethod
+    def _referencias(registros, relatorios):
+        """Cada abertura, carimbo e versão assinada precisa apontar para um relatório existente."""
+        for r in registros:
+            d = r["dados"]
+            ref = d.get("base") if r["tipo"] == "relatorio" else d["ref"] if r["tipo"] in ("abertura", "carimbo") else None
+            if not ref:
+                continue
+            if ref not in relatorios:
+                raise Erro("Falta o relatório ligado a um registro.")
+            if r["tipo"] == "carimbo" and blockchain.abrir(base64.b64decode(d["prova"]))[0].hex() != relatorios[ref]["arquivo"]:
+                raise Erro("O registro em blockchain é de outro arquivo.")
 
     def guardar_foto(self, dados):
         h = _sha(dados)
@@ -423,8 +472,8 @@ class Livro:
                     falhas.append(f"Falta um registro antes do registro {n} de uma das correntes.")
                 elif r["socio"] not in conhecidos or (ps and r["socio"] != ps):
                     falhas.append(f"O registro {n} não pertence a um sócio cadastrado.")
-                if r["tipo"] == "compra" and r["dados"]["nota"] and self.foto(r["dados"]["nota"]) is None:
-                    falhas.append(f"A foto da nota do registro {n} sumiu.")
+                if anexo(r["dados"]) and self.foto(anexo(r["dados"])) is None:
+                    falhas.append(f"A foto ou o PDF do registro {n} sumiu.")
                 pos[corrente] = (n, h, r["socio"])
             for ch, topo in self.db.execute("SELECT chave,valor FROM config WHERE chave LIKE 'topo:%'"):
                 n, h = topo.split(":")
@@ -432,7 +481,7 @@ class Livro:
                     falhas.append("Os registros mais recentes de uma das correntes foram apagados.")
             for h, dados in self.db.execute("SELECT hash,dados FROM fotos"):
                 if _sha(dados) != h:
-                    falhas.append("Uma foto de nota foi alterada.")
+                    falhas.append("Uma foto de nota ou um relatório foi alterado.")
             return falhas
 
     # ---------- troca entre os sócios ----------
@@ -445,7 +494,7 @@ class Livro:
                 raise Erro("Ainda não há nada para enviar.")
             fotos = {}
             for r in regs:
-                nota = json.loads(r["corpo"])["dados"].get("nota")
+                nota = anexo(json.loads(r["corpo"])["dados"])
                 if nota:
                     fotos[nota] = _b64(self.foto(nota))
             return gzip.compress(_json({"formato": 1, "empresa": self.empresa(), "registros": regs, "fotos": fotos}).encode(), mtime=0)
@@ -537,18 +586,21 @@ class Livro:
             if any(r["tipo"] == "justificativa" and r["dados"]["ref"] not in extratos for r, _, _ in abertos):
                 raise Erro("O arquivo está incompleto: falta um extrato.")
 
+            relatorios = {r["hash"]: r["dados"] for r, _, _ in abertos if r["tipo"] == "relatorio"} | {r["hash"]: r for r in self.do_tipo("relatorio")}
+            self._referencias([r for r, _, _ in abertos], relatorios)
+
             if novos and not confirmar:
                 return {"confirmar": list(novos.values())}
             guardar = {}
             for r, _, _ in incluir:
-                nota = r["dados"].get("nota")
+                nota = anexo(r["dados"])
                 if nota and self.foto(nota) is None:
                     try:
                         dados = base64.b64decode(fotos[nota], validate=True)
                     except (KeyError, ValueError, TypeError):
-                        raise Erro("Falta no arquivo a foto de uma nota.") from None
+                        raise Erro("Falta no arquivo a foto de uma nota ou um relatório.") from None
                     if _sha(dados) != nota or len(dados) > FOTO_MAXIMA:
-                        raise Erro("Uma foto do arquivo foi adulterada.")
+                        raise Erro("Uma foto ou um relatório do arquivo foi adulterado.")
                     guardar[nota] = dados
             with self._transacao():
                 self._gravar_config("empresa", empresa)
@@ -559,8 +611,9 @@ class Livro:
                     self._gravar_config("topo:" + r["corrente"], f"{r['n']}:{r['hash']}")
                 for a in avisos:
                     self.incidente(a)
-            recebidos = [{"tipo": r["tipo"], "socio": (atuais.get(r["socio"]) or novos.get(r["socio"]))["nome"], "valor": r["dados"]["valor"],
-                          "quem": r["dados"].get("quem", "")} for r, _, _ in incluir if r["tipo"] in ("entrada", "compra", "correcao")]
+            recebidos = [{"tipo": r["tipo"], "socio": (atuais.get(r["socio"]) or novos.get(r["socio"]))["nome"], "valor": r["dados"].get("valor", 0),
+                          "quem": r["dados"].get("quem", ""), "mes": r["dados"].get("mes", "")}
+                         for r, _, _ in incluir if r["tipo"] in ("entrada", "compra", "correcao", "ciencia", "relatorio")]
             return {"recebidos": recebidos[-20:], "novos": sum(r["tipo"] not in ("socio", "aparelho") for r, _, _ in incluir), "avisos": avisos}
 
 

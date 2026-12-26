@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .livro import Erro
+from .livro import Erro, anexo
 
 PAGINA = 200
 RESPOSTA_MAXIMA = 700 * 1024 * 1024
@@ -191,7 +191,7 @@ class Nuvem:
         if novos:
             fotos = {}
             for r in novos:
-                nota = json.loads(r["corpo"])["dados"].get("nota")
+                nota = anexo(json.loads(r["corpo"])["dados"])
                 if nota and livro.foto(nota) is None and nota not in fotos:
                     achada = next(self._lista(conta, "fotos", f"hash = '{self._hash(nota)}'"), None)
                     if achada:
@@ -222,7 +222,7 @@ class Nuvem:
         faltam = [(json.loads(c), h, c, a) for h, c, a in faltam]
         faltam.sort(key=lambda x: (x[0]["em"], x[0]["corrente"], x[0]["n"]))
         for r, h, corpo, ass in faltam:
-            nota = r["dados"].get("nota")
+            nota = anexo(r["dados"])
             if nota:
                 self._gravar(conta, "fotos", nota, self._cifrar(chave, nota, livro.foto(nota)))
             self._gravar(conta, "registros", h, self._cifrar(chave, h, json.dumps({"corpo": corpo, "assinatura": ass}).encode()))

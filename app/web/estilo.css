@@ -80,3 +80,4 @@ button:disabled{opacity:.55;cursor:wait}
 .cheio{width:calc(100vw - 32px);max-width:none;height:calc(100vh - 32px);max-height:none}.topo{display:flex;justify-content:space-between;gap:16px;align-items:start}
 @media(max-width:1000px){.grafs{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.achado{grid-template-columns:minmax(0,1fr)}.achado button{grid-column:1;grid-row:auto;justify-self:start;margin-top:8px}}
+.rel{border-top:1px solid var(--line);padding:16px 0}.rel>b{font-size:18px}.rel p{margin:2px 0;max-width:none}.rel .act{margin-top:10px}.rel button{min-height:38px;padding:5px 14px;font-size:17px}

@@ -10,3 +10,5 @@ lxml==6.2.1
 ofxparse==0.21
 six==1.17.0
 zxing-cpp==3.2.2
+pyHanko==0.38.2
+pyhanko-certvalidator==0.33.2
