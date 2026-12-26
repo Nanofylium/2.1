@@ -96,7 +96,12 @@ $('k-volta').addEventListener('click', () => porta());
 async function sair() {
   await api('sair');
   P = null;
-  ['fe', 'fc', 'fd', 'fj', 'fn', 'fk'].forEach(f => $(f).reset());
+  todosAlertas = false;
+  vistos = null;
+  limpaGraficos();
+  CONTAS = null;
+  $('t-res').innerHTML = '';
+  ['fe', 'fc', 'fd', 'fj', 'fn', 'fk', 'ft'].forEach(f => $(f).reset());
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   limpaNota();
   await porta();
@@ -108,7 +113,7 @@ let parado = Date.now();
 setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(sair); }, 15000);
 
 /* ---------- telas ---------- */
-const VISTAS = ['caixa', 'entrada', 'compra', 'historico', 'banco', 'livro', 'socios'];
+const VISTAS = ['caixa', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'socios'];
 function rota() {
   const h = VISTAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'caixa';
   VISTAS.forEach(v => { $('v-' + v).hidden = v !== h; });
@@ -120,6 +125,7 @@ function rota() {
   if (!$('r-mes').value) $('r-mes').value = hoje().slice(0, 7);
   for (const i of ['e-data', 'c-data']) if (!$(i).value) $(i).value = hoje();
   scrollTo(0, 0);
+  if (P) (h === 'painel' ? graficos() : h === 'livro' ? contas() : Promise.resolve()).catch(e => toast(e.message));
 }
 addEventListener('hashchange', rota);
 
@@ -138,6 +144,8 @@ function linha(x, completa) {
   return h + '</div>';
 }
 
+let todosAlertas = false;
+$('al-todos').addEventListener('click', () => agir(async () => { todosAlertas = true; await pinta(); }));
 async function pinta() {
   P = await api('painel');
   const i = await api('inicio');
@@ -148,8 +156,10 @@ async function pinta() {
   $('flow').innerHTML = [['Entrou', P.entrou, ''], ['Saiu em compras', P.saiu, 'out']].map(x =>
     `<span><div><span>${x[0]}</span><span>${R(x[1])}</span></div><i class="${x[2]}" style="width:${x[1] / m * 100}%"></i></span>`).join('');
   $('ult').innerHTML = L.slice(-6).reverse().map(x => linha(x)).join('') || '<p class="soft">Nenhum lançamento ainda. Comece registrando uma entrada.</p>';
-  $('alertas').innerHTML = P.alertas.map(a =>
+  $('alertas').innerHTML = P.alertas.slice(0, todosAlertas ? undefined : 8).map(a =>
     `<div class="warn"><b>${esc(a.titulo)}</b>${a.num ? `Lançamento ${a.num}, ${esc(a.quem)}, ${R(a.valor)}, ${esc(a.socio)}. ` : ''}${esc(a.texto)}</div>`).join('') || '<p class="soft">Nada para conferir.</p>';
+  $('al-todos').hidden = todosAlertas || P.alertas.length <= 8;
+  $('al-todos').textContent = `Ver os ${P.alertas.length} pontos`;
   $('porsocio').innerHTML = P.porSocio.map(s => `<div class="row"><b>${esc(s.nome)}</b><span class="v">${R(s.valor)}</span></div>`).join('');
   const f = P.falhas.length;
   $('faixa-falha').hidden = !f;
@@ -175,6 +185,8 @@ async function pinta() {
   banco();
   lista();
   depois();
+  analise();
+  if (!$('v-livro').hidden) await contas();
 }
 function lista() {
   if (!P) return;
@@ -355,6 +367,100 @@ $('fj').addEventListener('submit', e => {
     toast('Justificativa registrada.');
     await enviar();
   }, 'j-err');
+});
+
+/* ---------- painel e análise ---------- */
+const NIVEL = {urgente: 'Urgente', atencao: 'Atenção', info: 'Para saber'};
+let vistos = null, desenhado = '', carregando = null;
+function analise() {
+  const a = P.analise;
+  $('a-resumo').textContent = a.resumo;
+  $('a-achados').innerHTML = a.achados.map((x, i) => `<div class="achado"><b><span class="nivel ${x.nivel}">${NIVEL[x.nivel]}</span> ${esc(x.titulo)}</b><p>${esc(x.texto)}</p><small>Como foi calculado: ${esc(x.conta)}</small>` +
+    `${x.grafico ? `<button data-g="${i}" aria-label="Ver no gráfico: ${esc(x.titulo)}">Ver no gráfico</button>` : ''}</div>`).join('') || '<p class="soft">Nada fora do comum. A análise fica mais útil com mais lançamentos.</p>';
+  const s = a.achados.filter(x => x.nivel !== 'info').slice(0, 3);
+  $('cx-analise').innerHTML = s.length ? '<h2>Análise automática</h2>' + s.map(x => `<div class="warn"><b>${esc(x.titulo)}</b>${esc(x.texto)}</div>`).join('') + '<p style="margin:0 0 30px"><a class="btn" href="#painel">Abrir painel</a></p>' : '';
+  // Avisa só do que é novo e urgente desde que o sócio entrou
+  const ids = a.achados.filter(x => x.nivel === 'urgente').map(x => x.id);
+  const novo = vistos && a.achados.find(x => ids.includes(x.id) && !vistos.has(x.id));
+  vistos = new Set(ids);
+  if (novo) setTimeout(() => toast(`${novo.titulo}. ${novo.texto}`), 1500);
+  if (!$('v-painel').hidden) graficos().catch(e => toast(e.message));
+}
+// O painel é grande: só é carregado na primeira vez que alguém abre
+const carregaPainel = () => carregando ||= new Promise((ok, no) => {
+  const s = document.createElement('script');
+  s.src = 'painel-bi.js';
+  s.onload = ok;
+  s.onerror = () => { carregando = null; no(new Error('O painel só existe no .exe gerado.')); };
+  document.head.append(s);
+});
+function limpaGraficos() {
+  document.querySelectorAll('#a-grafs .tela, #de-gw').forEach(e => window.PainelBI?.limpar(e));
+  $('a-grafs').innerHTML = '';
+  desenhado = '';
+}
+async function graficos() {
+  const a = P.analise, chave = JSON.stringify([a.dados, a.graficos]);
+  $('a-explorar').hidden = !a.dados.length;
+  if (chave === desenhado) return;
+  await carregaPainel();
+  if (!P) return;
+  limpaGraficos();
+  desenhado = chave;
+  $('a-grafs').innerHTML = a.graficos.map((g, i) => `<div class="graf"><h2>${esc(g.titulo)}</h2><div class="tela" data-i="${i}"></div></div>`).join('');
+  document.querySelectorAll('#a-grafs .tela').forEach(e => PainelBI.grafico(e, a.graficos[e.dataset.i], a.campos, a.dados));
+}
+async function explorar(foco) {
+  await carregaPainel();
+  const a = P.analise, nome = foco && a.campos.find(c => c.fid === foco.campo).name;
+  // Com foco, abre primeiro o que a análise encontrou, mês a mês
+  const g = foco ? [{id: 'foco', titulo: foco.valor, mark: 'bar', x: ['Mês', 'Movimento'], y: {field: 'Valor (R$)', aggregate: 'sum'}, color: 'Movimento', stack: 'none',
+    filters: [{field: nome, oneOf: [foco.valor]}]}, ...a.graficos] : a.graficos;
+  $('de').showModal();
+  PainelBI.explorar($('de-gw'), g, a.campos, a.dados);
+}
+$('a-explorar').addEventListener('click', () => agir(() => explorar()));
+$('a-achados').addEventListener('click', e => {
+  const b = e.target.closest('[data-g]');
+  if (b) agir(() => explorar(P.analise.achados[b.dataset.g].grafico));
+});
+$('de-x').addEventListener('click', () => $('de').close());
+$('de').addEventListener('close', () => window.PainelBI?.limpar($('de-gw')));
+
+/* ---------- prestação de contas ---------- */
+let CONTAS = null;
+async function contas() {
+  const mes = $('r-mes').value;
+  CONTAS = null;
+  $('t-sim').disabled = $('t-nao').disabled = true;
+  if (!mes) { $('t-res').innerHTML = '<p class="soft">Escolha o mês.</p>'; return; }
+  const c = await api('contas', mes);
+  if (!P || mes !== $('r-mes').value) return;
+  CONTAS = {mes, ...c};
+  const linhaR = (n, v) => `<div class="row"><b>${n}</b><span class="v">${R(v)}</span></div>`;
+  $('t-res').innerHTML = linhaR('Saldo anterior', c.anterior) + linhaR('Entrou', c.entrou) + linhaR('Saiu', c.saiu) + linhaR('Saldo final', c.final) + c.socios.map(s => {
+    const a = s.assinatura;
+    return `<div class="row"><b>${esc(s.nome)}${s.eu ? ' (você)' : ''}</b><span>${!a ? 'Não assinou' : !a.vale ? 'Precisa assinar de novo' : a.acordo ? 'De acordo' : 'Com ressalva'}</span>` +
+      (a ? `<small class="full">Assinado em ${quando(a.em)}.${a.motivo ? ' Ressalva: ' + esc(a.motivo) + '.' : ''}${a.vale ? '' : ` O mês mudou depois: o saldo era ${R(a.saldo)}.`}</small>` : '') + '</div>';
+  }).join('') + (c.encerrado ? '' : '<p class="soft" style="margin-top:14px">Este mês ainda não terminou. A assinatura abre no dia 1º.</p>');
+  const eu = c.socios.find(s => s.eu)?.assinatura;
+  $('t-sim').parentElement.hidden = !c.encerrado || !!eu?.vale;
+  $('t-sim').disabled = $('t-nao').disabled = false;
+}
+$('r-mes').addEventListener('change', () => contas().catch(e => toast(e.message)));
+async function assinar(acordo, motivo) {
+  if (!CONTAS) throw new Error('Escolha o mês.');
+  await api('assinar_contas', CONTAS.mes, CONTAS.selo, acordo, motivo);
+  await pinta();
+  toast('Mês assinado. O outro sócio vai ver a sua assinatura.');
+  await enviar();
+}
+$('t-sim').addEventListener('click', () => agir(() => assinar(true, '')));
+$('t-nao').addEventListener('click', () => { $('ft').reset(); $('t-err').textContent = ''; $('dt').showModal(); });
+$('t-x').addEventListener('click', () => $('dt').close());
+$('ft').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => { await assinar(false, $('t-motivo').value); $('dt').close(); }, 't-err');
 });
 
 /* ---------- livro-caixa ---------- */

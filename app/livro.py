@@ -185,6 +185,13 @@ def limpar(tipo, d):
         if not _hash_valido(d.get("ref")) or type(d.get("item")) is not int or not 0 <= d["item"] < 5000:
             raise Erro("Movimento não encontrado.")
         return {"ref": d["ref"], "item": d["item"], "motivo": _texto(d, "motivo", "motivo", 500)}
+    if tipo == "ciencia":
+        if not isinstance(d.get("mes"), str) or not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", d["mes"]) or not _hash_valido(d.get("selo")):
+            raise Erro("Mês inválido.")
+        if type(d.get("saldo")) is not int or abs(d["saldo"]) > VALOR_MAXIMO * 100 or type(d.get("acordo")) is not bool:
+            raise Erro("Assinatura do mês inválida.")
+        return {"mes": d["mes"], "selo": d["selo"], "saldo": d["saldo"], "acordo": d["acordo"],
+                "motivo": _texto(d, "motivo", "o motivo da ressalva", 500, obrigatorio=not d["acordo"])}
     if tipo == "socio":
         cofre = d.get("cofre")
         if not isinstance(cofre, dict) or set(cofre) != {"sal", "nonce", "chave"}:
@@ -330,7 +337,7 @@ class Livro:
         return h
 
     def registrar(self, tipo, dados):
-        if tipo not in ("entrada", "compra", "correcao", "extrato", "justificativa"):
+        if tipo not in ("entrada", "compra", "correcao", "extrato", "justificativa", "ciencia"):
             raise Erro("Tipo de registro desconhecido.")
         with self.trava, self._transacao():
             limpo = limpar(tipo, dados)
@@ -346,6 +353,11 @@ class Livro:
                     raise Erro("Esse já é o valor atual.")
             if tipo == "extrato" and any(all(e[k] == limpo[k] for k in limpo) for e in self.do_tipo("extrato")):
                 raise Erro("Este extrato já foi importado.")
+            if tipo == "ciencia":
+                if limpo["mes"] >= date.today().isoformat()[:7]:
+                    raise Erro("Só dá para assinar um mês que já terminou.")
+                if any(c["selo"] == limpo["selo"] and c["socio_id"] == self.eu for c in self.do_tipo("ciencia")):
+                    raise Erro("Você já assinou este mês, e nada mudou desde então.")
             if tipo == "justificativa":
                 e = next((e for e in self.do_tipo("extrato") if e["hash"] == limpo["ref"]), None)
                 if not e or limpo["item"] >= len(e["itens"]):
@@ -366,7 +378,7 @@ class Livro:
     def do_tipo(self, tipo):
         with self.trava:
             nomes = self.socios()
-            return [{**r["dados"], "hash": r["hash"], "em": r["em"], "socio": nomes.get(r["socio"], {}).get("nome", "?")}
+            return [{**r["dados"], "hash": r["hash"], "em": r["em"], "socio_id": r["socio"], "socio": nomes.get(r["socio"], {}).get("nome", "?")}
                     for r in self._lidos() if r["tipo"] == tipo]
 
     def lancamentos(self):

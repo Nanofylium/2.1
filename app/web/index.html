@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Caixa AJ</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; worker-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="estilo.css"></head><body>
 <div class="porta" id="porta"><div class="faixa"><img src="logo.jpg" alt="AJ Serviços de Construção"></div><div class="miolo">
 <div id="p-entrar" hidden><h1>Entrar no caixa</h1><form id="f-entrar"><label>Sócio<select id="l-socio"></select></label><label>Senha<input type="password" id="l-senha" autocomplete="off"></label><p class="err" id="l-err" role="alert"></p><div><button class="pri">Entrar</button></div></form></div>
@@ -10,15 +10,19 @@
 </div></div>
 <div class="app" id="app" hidden>
 <aside><img alt="AJ Serviços de Construção" src="logo.jpg">
-<nav><a href="#caixa">Caixa</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#banco">Banco</a><a href="#livro">Livro-caixa</a><a href="#socios">Sócios</a></nav>
+<nav><a href="#caixa">Caixa</a><a href="#painel">Painel</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#banco">Banco</a><a href="#livro">Livro-caixa</a><a href="#socios">Sócios</a></nav>
 <div class="who"><p class="soft" style="margin:0 0 8px">Sócio: <b id="nome"></b></p><button id="b-sair">Sair</button></div></aside>
 <main>
 <p class="bad" id="faixa-falha" role="alert" hidden></p>
 <section id="v-caixa">
  <div class="cash"><h1 style="font-size:26px">Saldo em caixa</h1><div class="big" id="saldo"></div><div class="flow" id="flow"></div>
  <div class="act"><a class="btn" href="#compra">Declarar compra</a><a class="btn" href="#entrada">Registrar entrada</a></div></div>
- <div class="two"><div><h2>Últimos lançamentos</h2><div id="ult"></div></div><div><h2>Pontos para conferir</h2><div id="alertas"></div><h2 style="margin-top:30px">Compras por sócio</h2><div id="porsocio"></div></div></div>
+ <div class="two"><div><h2>Últimos lançamentos</h2><div id="ult"></div></div><div><div id="cx-analise"></div><h2>Pontos para conferir</h2><div id="alertas"></div><button id="al-todos" hidden></button><h2 style="margin-top:30px">Compras por sócio</h2><div id="porsocio"></div></div></div>
 </section>
+<section id="v-painel" hidden><h1>Painel</h1><p id="a-resumo"></p><p class="soft">A análise roda sozinha a cada lançamento, neste computador. Os dois sócios veem o mesmo resultado, e ela nunca altera um registro.</p>
+ <h2 style="margin-top:26px">O que a análise encontrou</h2><div id="a-achados"></div>
+ <div class="act" style="margin:26px 0 0"><button class="pri" id="a-explorar">Montar outros gráficos</button></div>
+ <div class="grafs" id="a-grafs"></div></section>
 <section id="v-entrada" hidden><h1>Registrar entrada</h1><p class="soft">Dinheiro que a empresa recebeu. O valor soma no saldo.</p>
  <form id="fe" novalidate>
  <label class="w">Valor recebido (R$)<input class="val" id="e-valor" inputmode="decimal" placeholder="0,00"></label>
@@ -50,6 +54,7 @@
  <div class="sep"><h2>Justificados</h2><div id="bk-just"></div></div><div class="sep"><h2>Extratos importados</h2><div id="bk-ext"></div></div></section>
 <section id="v-livro" hidden><h1>Livro-caixa</h1><p class="soft">Gera o movimento do mês em ordem de data, com saldo anterior, correções e saldo final, para entregar ao contador.</p>
  <form id="fl" novalidate><label class="w">Mês<input type="month" id="r-mes"></label><p class="err w" id="r-err" role="alert"></p><div class="act w" style="margin:0"><button class="pri">Salvar em PDF</button><button type="button" id="r-csv">Salvar planilha CSV</button></div></form>
+ <div class="sep"><h2>Prestação de contas</h2><p class="soft">Cada sócio confere o mês escolhido acima e assina com a própria senha de acesso. Se algo mudar no mês depois, a assinatura perde a validade e o programa avisa.</p><div id="t-res"></div><div class="act" style="margin:16px 0 0"><button class="pri" id="t-sim">Estou de acordo</button><button id="t-nao">Assinar com ressalva</button></div></div>
  <div class="sep"><h2>Dados da empresa</h2><form id="fr" novalidate><label>Razão social<input id="r-razao" maxlength="150"></label><label>CNPJ<input id="r-cnpj" maxlength="18"></label><p class="err w" id="r2-err" role="alert"></p><div class="w"><button>Salvar dados</button></div></form></div>
  <div class="sep"><h2>O que o contador precisa saber</h2><p class="soft">Este livro é um controle da empresa. Só contém o que os sócios registraram: tarifas, impostos, salários e retiradas também precisam ser lançados. Ele não substitui a escrituração do contador, a emissão de notas nem as declarações à Receita.</p></div></section>
 <section id="v-socios" hidden><h1>Sócios</h1><p class="soft">Cada computador guarda o histórico completo. Troque o arquivo do caixa com o outro sócio para os dois verem os mesmos lançamentos.</p>
@@ -67,6 +72,8 @@
 <dialog id="dc"><h2>Confirmar o outro sócio</h2><p>Este arquivo traz um sócio que este computador ainda não conhece. Ligue para ele e compare o código.</p><div id="dc-lista"></div><p class="soft">Se o código for diferente, cancele.</p><div class="act" style="margin:0"><button class="pri" id="dc-ok">O código é igual</button><button id="dc-x">Cancelar</button></div></dialog>
 <dialog id="dn"><h2>Código de conexão</h2><form id="fk" novalidate><label>Cole o código que o outro sócio enviou<textarea id="q-codigo" rows="5" autocomplete="off"></textarea></label><p class="err" id="q-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Conectar</button><button type="button" id="q-x">Cancelar</button></div></form></dialog>
 <dialog id="dj"><h2>Justificar movimento</h2><p class="soft" id="j-info"></p><form id="fj" novalidate><label>Motivo<input id="j-motivo" maxlength="500"><small>Exemplo: saque, fatura do cartão ou transferência entre contas da empresa.</small></label><p class="err" id="j-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Registrar</button><button type="button" id="j-x">Cancelar</button></div></form></dialog>
+<dialog id="de" class="cheio"><div class="topo"><h2>Montar gráficos</h2><button id="de-x">Fechar</button></div><p class="soft">Arraste os campos para os eixos. Nada aqui altera o caixa.</p><div id="de-gw"></div></dialog>
+<dialog id="dt"><h2>Assinar com ressalva</h2><form id="ft" novalidate><label>O que não está certo<textarea id="t-motivo" rows="4" maxlength="500"></textarea></label><p class="err" id="t-err" role="alert"></p><div class="act" style="margin:0"><button class="pri">Assinar</button><button type="button" id="t-x">Cancelar</button></div></form></dialog>
 <dialog id="dl" style="width:min(820px,calc(100vw - 32px))"><h2>Licenças</h2><pre class="lic" id="dl-t"></pre><button id="dl-x">Fechar</button></dialog>
 <dialog id="df" style="width:min(820px,calc(100vw - 32px))"><img class="foto" id="df-img" alt="Foto da nota fiscal"><button id="df-x">Fechar</button></dialog>
 <script src="tela.js"></script></body></html>

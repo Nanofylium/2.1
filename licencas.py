@@ -29,5 +29,6 @@ if __name__ == "__main__":
             if ".dist-info" in str(f) and any(p in f.name.upper() for p in ("LICEN", "NOTICE", "COPYING")):
                 texto.append(Path(d.locate_file(f)).read_text(encoding="utf-8", errors="replace"))
         partes.append("\n\n".join(texto))
+    partes.append(Path("app/web/painel-licencas.txt").read_text(encoding="utf-8"))
     Path("app/web/licencas.txt").write_text("\n\n".join(partes), encoding="utf-8")
-    print(len(partes) - 2, "pacotes")
+    print(len(partes) - 3, "pacotes")

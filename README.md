@@ -9,6 +9,9 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 - **Entrada:** qual empresa pagou e quanto. Soma no saldo.
 - **Compra:** dá baixa no saldo, com foto da nota.
 - **Leitura da nota:** uma IA local (RapidOCR) lê valor, data e CNPJ da foto no próprio computador.
+- **Painel de BI:** gráficos do [Graphic Walker](https://github.com/Kanaries/graphic-walker) sobre os dados do caixa, dentro do programa e sem internet. Os sócios também montam os próprios gráficos.
+- **Análise automática:** a cada lançamento, procura obra que gastou mais do que recebeu, mês acima do normal, caixa perto de acabar, compras sem nota e limites legais, e põe na frente o gráfico que explica. São regras e contas fixas, não um modelo que conversa. Só lê, nunca altera registros, e dá o mesmo resultado para os dois sócios.
+- **Prestação de contas:** cada sócio assina o mês, de acordo ou com ressalva. Se algo mudar no mês, a assinatura perde a validade.
 - **Livro-caixa do mês:** em PDF ou CSV, para o contador.
 - **Código da nota:** lê o QR code ou o código de barras e identifica quem emitiu, o número e o uso repetido da mesma nota. Não consulta a Receita.
 - **Banco:** compara o extrato OFX com o que foi declarado e mostra o que ficou de fora.
@@ -52,6 +55,9 @@ Nenhum programa deixa a empresa "em conformidade" sozinho. Este apoia o controle
 | ITG 2000: correção indica o motivo e o lançamento original | Os dois campos aparecem no livro | Assinaturas e formalidades dos livros oficiais |
 | MP 2.200-2/2001, art. 10, § 2º: assinatura fora da ICP-Brasil vale se aceita pelas partes | Termo aceito por cada sócio | Pode não ser aceita por terceiros ou pelo Fisco |
 | Decreto 10.278/2020: requisitos para a cópia digital valer como original | **Não atende.** A foto é só apoio | Não descartar o papel |
+| Código Civil, arts. 1.020, 1.021 e 1.078: contas justificadas aos sócios, acesso aos livros e aprovação anual das contas | Os dois veem tudo, e cada um assina o mês | Aprovar as contas do ano até 30 de abril, na forma que o contador indicar para microempresa |
+| LC 123/2006, art. 3º: receita bruta de até R$ 360 mil por ano para microempresa | Avisa a partir de 80% do limite, pela soma das entradas | Apurar a receita pelas notas emitidas. Conferido em dezembro de 2026: o aumento do limite ainda não foi votado |
+| Lei 15.270/2025: 10% na fonte sobre lucro acima de R$ 50 mil no mês para a mesma pessoa | Avisa quando as retiradas passam do valor | Separar pró-labore de lucro, reter e recolher |
 | IN RFB 1.761/2017 (DME): R$ 30 mil ou mais em espécie do mesmo pagador no mês | Avisa os sócios | Enviar a declaração |
 | LGPD e Resolução CD/ANPD 2/2022 | Remove a localização das fotos, exige senha e avisa no termo | Proteger o Windows (senha e BitLocker), ter canal de contato e plano para vazamentos |
 
@@ -60,6 +66,7 @@ Nenhum programa deixa a empresa "em conformidade" sozinho. Este apoia o controle
 ```
 pip install -r requirements-dev.txt
 python -m pytest -q
+cd painel && npm ci && node gerar.mjs && cd ..
 python executar.py
 ```
 
@@ -68,6 +75,8 @@ A cada envio ao GitHub, o fluxo em `.github/workflows/exe.yml` testa, gera e tes
 - `app/livro.py`: registros, assinaturas, verificação e troca entre sócios
 - `app/leitor.py`: leitura da nota
 - `app/conferencia.py`: regras dos avisos
+- `app/analista.py`: análise automática e escolha dos gráficos
+- `painel/`: monta o painel de BI
 - `app/extrato.py`: extrato do banco
 - `app/nuvem.py`: envio automático
 - `servidor/`: servidor dos sócios

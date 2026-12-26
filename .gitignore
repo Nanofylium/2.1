@@ -7,3 +7,7 @@ dist/
 *.ajcaixa
 *.db
 app/web/licencas.txt
+# gerados por painel/gerar.mjs
+node_modules/
+app/web/painel-bi.js
+app/web/painel-licencas.txt

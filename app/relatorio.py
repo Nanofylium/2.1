@@ -4,12 +4,15 @@ Segue a ordem de data, traz o saldo anterior e mostra cada correção como
 lançamento próprio, com a referência do original e o motivo.
 """
 import csv
+import hashlib
 import io
-from datetime import date, datetime
+import json
+from datetime import date, datetime, timedelta, timezone
 from xml.sax.saxutils import escape
 
 from .documentos import formatar
 
+BRASILIA = timezone(timedelta(hours=-3))  # fixo, para os dois sócios fecharem o mês igual
 COLUNAS = ["Data", "Selo", "Histórico", "CPF/CNPJ", "Documento", "Forma", "Sócio", "Entrada", "Saída", "Saldo"]
 
 
@@ -18,13 +21,12 @@ def reais(c):
     return "-" + s if c < 0 else s
 
 
-def montar(lancamentos, ano, mes):
-    """Devolve (saldo anterior, linhas, saldo final). Valores em centavos."""
+def _movimentos(lancamentos):
     movimentos = []
     for x in lancamentos:
         if x["tipo"] == "correcao":
             sinal = 1 if x["ref_tipo"] == "entrada" else -1
-            dia = datetime.fromisoformat(x["em"]).astimezone().date()
+            dia = datetime.fromisoformat(x["em"]).astimezone(BRASILIA).date()
             texto = f"Correção do lançamento {x['ref'][:12]} ({x['ref_quem']}, de {x['ref_data']}): {x['motivo']}"
             m = {"efeito": sinal * x["delta"], "entrada": x["ref_tipo"] == "entrada", "valor": x["delta"], "doc": "", "cnpj": "", "forma": ""}
         else:
@@ -34,10 +36,30 @@ def montar(lancamentos, ano, mes):
             texto = f"{x['quem']}. {det}. Obra: {x['obra']}"
             m = {"efeito": x["valor"] if entrada else -x["valor"], "entrada": entrada, "valor": x["valor"],
                  "doc": x["doc"], "cnpj": formatar(x["cnpj"]), "forma": x["forma"]}
-        movimentos.append({**m, "dia": dia, "ordem": (dia, x["num"]), "texto": texto, "socio": x["socio"], "selo": x["hash"][:12]})
+        movimentos.append({**m, "dia": dia, "ordem": (dia, x["num"]), "texto": texto, "socio": x["socio"], "selo": x["hash"][:12], "hash": x["hash"]})
     movimentos.sort(key=lambda m: m["ordem"])
-    inicio = date(ano, mes, 1)
-    fim = date(ano + mes // 12, mes % 12 + 1, 1)
+    return movimentos
+
+
+def _limites(ano, mes):
+    return date(ano, mes, 1), date(ano + mes // 12, mes % 12 + 1, 1)
+
+
+def fechar(lancamentos, ano, mes):
+    """Totais do mês e um selo que muda se qualquer registro do mês ou o saldo anterior mudar."""
+    movimentos, (inicio, fim) = _movimentos(lancamentos), _limites(ano, mes)
+    do_mes = [m for m in movimentos if inicio <= m["dia"] < fim]
+    anterior = sum(m["efeito"] for m in movimentos if m["dia"] < inicio)
+    entrou = sum(m["efeito"] for m in do_mes if m["entrada"])
+    saiu = -sum(m["efeito"] for m in do_mes if not m["entrada"])
+    base = [f"{ano}-{mes:02d}", anterior, entrou, saiu, sorted(m["hash"] for m in do_mes)]
+    return {"anterior": anterior, "entrou": entrou, "saiu": saiu, "final": anterior + entrou - saiu, "quantos": len(do_mes),
+            "selo": hashlib.sha256(json.dumps(base, separators=(",", ":")).encode()).hexdigest()}
+
+
+def montar(lancamentos, ano, mes):
+    """Devolve (saldo anterior, linhas, saldo final). Valores em centavos."""
+    movimentos, (inicio, fim) = _movimentos(lancamentos), _limites(ano, mes)
     saldo = anterior = sum(m["efeito"] for m in movimentos if m["dia"] < inicio)
     linhas = []
     for m in movimentos:
@@ -64,7 +86,7 @@ def em_csv(anterior, linhas, final):
     return s.getvalue().encode("utf-8-sig")
 
 
-def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj):
+def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=()):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
@@ -93,7 +115,8 @@ def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj):
     SimpleDocTemplate(s, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm, topMargin=12 * mm, bottomMargin=14 * mm, title=titulo).build([
         Paragraph(escape(empresa), ParagraphStyle("e", fontName="Helvetica-Bold", fontSize=14, leading=18)),
         p(f"CNPJ {formatar(cnpj)}" if cnpj else "CNPJ não informado"),
-        Paragraph(titulo, ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11, leading=18)), tab, Spacer(1, 18 * mm),
+        Paragraph(titulo, ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11, leading=18)), tab, Spacer(1, 6 * mm),
+        *([p("Prestação de contas entre os sócios (assinatura eletrônica do Caixa AJ)", n), *map(p, assinaturas)] if assinaturas else []), Spacer(1, 16 * mm),
         Table([["_" * 45, "_" * 45, "_" * 45], ["Sócio", "Sócio", "Contador e CRC"]], style=[("ALIGN", (0, 0), (-1, -1), "CENTER"), ("FONTSIZE", (0, 0), (-1, -1), 8)]),
     ], onFirstPage=rodape, onLaterPages=rodape)
     return s.getvalue()

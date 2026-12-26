@@ -73,3 +73,10 @@ button:disabled{opacity:.55;cursor:wait}
 .aceite{display:flex;align-items:center;gap:10px}.aceite input{width:22px;min-height:22px;accent-color:var(--red)}
 @media(max-width:820px){nav{grid-template-columns:repeat(3,auto)}}
 .lic{max-height:60vh;overflow:auto;white-space:pre-wrap;font-size:13px}
+.achado{border-top:1px solid var(--line);padding:14px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 18px;align-items:start}
+.achado b{font-size:18px}.achado p{margin:0}.achado small{color:var(--soft);font-size:14px;grid-column:1}.achado button{min-height:38px;padding:5px 14px;font-size:17px;grid-column:2;grid-row:1/span 3}
+.nivel{font-weight:600;color:var(--soft)}.nivel.urgente{background:var(--red);color:#fff;border-radius:3px;padding:1px 8px}.nivel.atencao{color:var(--lit)}
+.grafs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px;margin-top:34px}.graf{border-top:1px solid var(--line);padding-top:16px}.graf h2{font-size:22px}
+.cheio{width:calc(100vw - 32px);max-width:none;height:calc(100vh - 32px);max-height:none}.topo{display:flex;justify-content:space-between;gap:16px;align-items:start}
+@media(max-width:1000px){.grafs{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.achado{grid-template-columns:minmax(0,1fr)}.achado button{grid-column:1;grid-row:auto;justify-self:start;margin-top:8px}}

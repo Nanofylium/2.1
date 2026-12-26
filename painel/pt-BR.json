@@ -1,0 +1,456 @@
+{
+ "config": {
+  "scheme": "Esquema",
+  "primary_color": "Cor principal",
+  "color_palette": "Paleta de cores",
+  "theme": "Tema",
+  "row": "Linha",
+  "column": "Coluna",
+  "radius": "Raio",
+  "theta": "Ângulo",
+  "opacity": "Opacidade",
+  "default_color_palette": "Padrão",
+  "size": "Tamanho",
+  "type": "Tipo de escala",
+  "min_domain": "Valor mínimo",
+  "max_domain": "Valor máximo",
+  "range": "Intervalo",
+  "format": "Formato",
+  "numberFormat": "Formato dos números",
+  "timeFormat": "Formato das datas",
+  "normalizedNumberFormat": "Formato das porcentagens",
+  "background": "Fundo",
+  "color": "Cor",
+  "independence": "Independência",
+  "x": "Eixo X",
+  "y": "Eixo Y",
+  "zeroScale": "Começar do zero",
+  "misc": "Outros",
+  "formatGuidesDocs": "Guia de formatos",
+  "readHere": "leia aqui",
+  "svg": "Usar SVG",
+  "customTile": "Usar mapa próprio",
+  "customOffset": "Usar outro fuso horário",
+  "map_settings": "Mapa",
+  "map_settings_desc": "Como os mapas aparecem.",
+  "customTile_desc": "Endereço do mapa próprio.",
+  "choropleth_settings": "Mapa por região",
+  "choropleth_settings_desc": "Como as regiões e os dados aparecem no mapa.",
+  "include_unmatched": "Incluir regiões sem correspondência",
+  "include_unmatched_desc": "Considera regiões sem dados na escala de cores.",
+  "include_shapes": "Mostrar regiões sem dados",
+  "include_shapes_desc": "Mostra todas as regiões, mesmo sem valores.",
+  "visualization_settings": "Gráficos",
+  "visualization_settings_desc": "Ajustes gerais dos gráficos.",
+  "zeroScale_desc": "Os eixos de números começam em zero.",
+  "svg_desc": "Desenha em SVG, com mais nitidez e menos velocidade.",
+  "timezone_settings": "Fuso horário",
+  "timezone_settings_desc": "Como as datas aparecem.",
+  "customOffset_desc": "Escolha o fuso para mostrar as datas.",
+  "colors": "Cores",
+  "colors_desc": "Cores, tema e paleta dos gráficos.",
+  "primary_color_desc": "Cor usada quando nenhum campo está em Cor.",
+  "background_desc": "Cor de fundo do gráfico. Transparente por padrão.",
+  "theme_desc": "Estilo geral dos eixos, linhas e cores.",
+  "color_palette_desc": "Cores usadas quando há um campo em Cor.",
+  "scale": "Escala",
+  "scale_desc": "As escalas são calculadas sozinhas a partir dos dados. Mude só se precisar.",
+  "customize_scales": "Ajustar escalas",
+  "scale_empty": "Nenhuma escala escolhida.",
+  "scale_column_desc": "Posição horizontal.",
+  "scale_row_desc": "Posição vertical.",
+  "scale_color_desc": "Como os valores viram cores.",
+  "scale_theta_desc": "Ângulo dos gráficos de pizza.",
+  "scale_radius_desc": "Raio dos gráficos de pizza.",
+  "scale_opacity_desc": "Como os valores viram transparência.",
+  "scale_size_desc": "Como os valores viram tamanho.",
+  "scale_type_desc": "Transformação aplicada aos valores.",
+  "min_domain_desc": "Menor valor da escala.",
+  "max_domain_desc": "Maior valor da escala.",
+  "range_desc": "Menor e maior tamanho desenhado.",
+  "format_desc": "Como números e datas aparecem. Deixe vazio para usar o padrão.",
+  "numberFormat_desc": "Exemplo: ',.2f' mostra 1.234,50.",
+  "timeFormat_desc": "Exemplo: '%d/%m/%Y'.",
+  "normalizedNumberFormat_desc": "Exemplo: '.0%' mostra 25%.",
+  "independence_desc": "Quando o gráfico se divide em partes, todas usam a mesma escala. Ligue para cada parte ter a sua.",
+  "independent_channel_desc": "Cada parte usa a própria escala."
+ },
+ "explain": {
+  "title": "Explicar os dados",
+  "loading": "Analisando...",
+  "empty": "Nenhum padrão relevante",
+  "detail": {
+   "empty": "Escolha um item à esquerda"
+  },
+  "overview": {
+   "all": "Todos",
+   "skippedNote": "{{count}} análises não foram feitas"
+  },
+  "type": {
+   "extremeValue": "Valores extremos",
+   "contributingDimension": "O que mais influencia",
+   "contributingMeasure": "Valores relacionados",
+   "uniqueMark": "O que é diferente aqui"
+  },
+  "strength": {
+   "strong": "Forte",
+   "moderate": "Médio",
+   "weak": "Fraco"
+  },
+  "skip": {
+   "noMark": "Escolha uma marca do gráfico primeiro.",
+   "temporalMark": "Marcas de data ainda não são analisadas.",
+   "noSensitiveAgg": "Este cálculo não muda com valores extremos.",
+   "noCandidates": "Não há outros campos para comparar.",
+   "noDerivableTarget": "Só soma, média e contagem são analisadas."
+  },
+  "extremeValue": {
+   "desc": "{{outlierCount}} de {{rowCount}} registros são extremos. Sem eles, {{measure}} ({{agg}}) vai de {{before}} para {{after}} ({{changePercent}}%).",
+   "truncated": "Em {{measure}}, a média e a mediana são diferentes. Olhe as {{rowCount}} linhas antes de concluir."
+  },
+  "uniqueMark": {
+   "countDesc": "Em {{dimension}}, {{markShare}}% está em \"{{topCategory}}\", contra {{siblingShare}}% no resto.",
+   "measureDesc": "Aqui, {{measure}} se divide por {{dimension}} de outro jeito (estimativa)."
+  },
+  "contributingDimension": {
+   "desc": "{{dimension}} ajuda a prever {{target}} (ganho de {{cvGainPercent}}%). \"{{topCategory}}\" é o mais associado."
+  },
+  "contributingMeasure": {
+   "desc": "{{candidate}} ajuda a prever {{target}} (ganho de {{cvGainPercent}}%). É associação, não causa."
+  },
+  "truncation": {
+   "notice": "Campos olhados: {{scanned}} de {{total}}.",
+   "more": "Analisar mais campos"
+  }
+ },
+ "chart_notice": {
+  "unsupported_title": "Este gráfico ainda não é possível",
+  "unsupported_desc": "Troque os campos ou o tipo de gráfico.",
+  "failed_title": "O gráfico não pôde ser desenhado",
+  "failed_desc": "Tente de novo. Seus ajustes continuam aqui.",
+  "retry": "Tentar de novo",
+  "levels_title": "{{renderer}} não mostra todos os níveis",
+  "levels_reason": "{{shelf}} tem {{count}} campos ({{fields}}). {{renderer}} mostra no máximo dois.",
+  "levels_desc": "Tire campos ou escolha outro tipo de desenho.",
+  "shelf_rows": "Linhas",
+  "shelf_columns": "Colunas"
+ },
+ "constant": {
+  "row_count": "Quantidade de lançamentos",
+  "mea_key": "Nome dos valores",
+  "mea_val": "Valores",
+  "paint_key": "Campo pintado",
+  "analytic_type": {
+   "dimension": "grupo",
+   "measure": "valor"
+  },
+  "semantic_type": {
+   "nominal": "nome",
+   "ordinal": "ordem",
+   "temporal": "data",
+   "quantitative": "número"
+  },
+  "mark_type": {
+   "__enum__": "Tipo de gráfico",
+   "auto": "Automático",
+   "bar": "Barras",
+   "line": "Linhas",
+   "area": "Área",
+   "trail": "Trilha",
+   "point": "Dispersão",
+   "circle": "Círculos",
+   "tick": "Traços",
+   "rect": "Retângulos",
+   "arc": "Pizza",
+   "boxplot": "Caixa (distribuição)",
+   "table": "Tabela",
+   "text": "Texto",
+   "poi": "Pontos no mapa",
+   "choropleth": "Mapa por região"
+  },
+  "coord_system": {
+   "__enum__": "Coordenadas",
+   "generic": "Comum",
+   "geographic": "Mapa"
+  },
+  "stack_mode": {
+   "__enum__": "Empilhamento",
+   "none": "Lado a lado",
+   "stack": "Empilhado",
+   "normalize": "Em porcentagem",
+   "center": "Centralizado"
+  },
+  "layout_type": {
+   "__enum__": "Tamanho",
+   "auto": "Automático",
+   "fixed": "Fixo",
+   "full": "Tela inteira"
+  },
+  "exploration_mode": {
+   "__enum__": "Exploração",
+   "none": "Desligada",
+   "brush": "Área",
+   "point": "Ponto"
+  },
+  "brush_mode": {
+   "__enum__": "Direção",
+   "default": "As duas",
+   "x": "Só X",
+   "y": "Só Y"
+  },
+  "draggable_key": {
+   "fields": "Campos",
+   "columns": "Eixo X",
+   "rows": "Eixo Y",
+   "color": "Cor",
+   "opacity": "Opacidade",
+   "size": "Tamanho",
+   "shape": "Forma",
+   "theta": "Ângulo",
+   "radius": "Raio",
+   "filters": "Filtros",
+   "details": "Detalhes",
+   "text": "Texto",
+   "longitude": "Longitude",
+   "latitude": "Latitude",
+   "geoId": "Região"
+  },
+  "aggregator": {
+   "sum": "Soma",
+   "mean": "Média",
+   "count": "Contagem",
+   "median": "Mediana",
+   "min": "Menor",
+   "max": "Maior",
+   "q1": "1º quartil",
+   "q3": "3º quartil",
+   "stdev": "Desvio padrão",
+   "variance": "Variância"
+  },
+  "filter_type": {
+   "one_of": "Escolher valores",
+   "one_of_desc": "Mostra só os valores marcados",
+   "range": "Intervalo",
+   "range_desc": "Mostra valores entre o início e o fim",
+   "temporal_range": "Período",
+   "temporal_range_desc": "Mostra datas entre o início e o fim"
+  }
+ },
+ "App": {
+  "labels": {
+   "data_interpretation": "Interpretar dados",
+   "data_view": "Ver dados"
+  },
+  "segments": {
+   "vis": "Gráficos",
+   "data": "Dados",
+   "chat": "Conversa"
+  }
+ },
+ "DataSource": {
+  "labels": {
+   "cur_dataset": "Dados atuais"
+  }
+ },
+ "main": {
+  "tablist": {
+   "new": "+ Novo",
+   "auto_title": "Gráfico {{idx}}",
+   "chart_name": "Nome do gráfico",
+   "remove_confirm": "Remover este gráfico do painel? Os lançamentos não mudam."
+  },
+  "tabpanel": {
+   "menubar": {
+    "undo": "Desfazer",
+    "redo": "Refazer"
+   },
+   "settings": {
+    "toggle": {
+     "aggregation": "Somar por grupo",
+     "stack": "Empilhar",
+     "axes_resize": "Ajustar eixos"
+    },
+    "sort": "Ordem",
+    "autoviz": "Gráfico automático",
+    "button": {
+     "ascending": "Do menor para o maior",
+     "descending": "Do maior para o menor",
+     "transpose": "Trocar os eixos",
+     "config": "Ajustes",
+     "export_chart": "Salvar",
+     "export_chart_as": "Salvar em {{type}}"
+    },
+    "limit": "limitar linhas",
+    "size": "Tamanho",
+    "size_setting": {
+     "width": "Largura",
+     "height": "Altura"
+    },
+    "table": {
+     "summary": "Mostrar totais"
+    }
+   },
+   "DatasetFields": {
+    "field_list": "Campos"
+   }
+  }
+ },
+ "filters": {
+  "to_edit": "Editar este filtro",
+  "empty_rule": "(filtro vazio)",
+  "editing": "Filtro",
+  "form": {
+   "name": "Campo",
+   "aggregation": "Cálculo",
+   "rule": "Regra"
+  },
+  "header": {
+   "visibility": "Mostrar",
+   "value": "Valor",
+   "count": "Quantidade"
+  },
+  "selected_keys": "{{ count }} escolhidos",
+  "btn": {
+   "select_all": "Marcar todos",
+   "unselect_all": "Desmarcar todos",
+   "reverse": "Inverter",
+   "confirm": "Aplicar",
+   "cancel": "Cancelar"
+  },
+  "range": {
+   "start_value": "Início",
+   "end_value": "Fim"
+  }
+ },
+ "actions": {
+  "prev": "Anterior",
+  "next": "Próximo",
+  "drop_field": "Arraste um campo para cá",
+  "confirm": "Aplicar",
+  "cancel": "Cancelar"
+ },
+ "field_menu": {
+  "to_dim": "Usar como grupo",
+  "to_mea": "Usar como valor",
+  "semantic_type": {
+   "name": "Tipo de dado",
+   "types": {
+    "nominal": "Nome",
+    "ordinal": "Ordem",
+    "quantitative": "Número",
+    "temporal": "Data"
+   }
+  },
+  "new_calc": "Novo cálculo",
+  "bin": "Faixas",
+  "binCount": "Quantidade de faixas",
+  "binCustom": "Faixas (ajustar)",
+  "logCustom": "Log (ajustar)",
+  "drill": {
+   "name": "Agrupar data",
+   "feature_name": "Parte da data",
+   "levels": {
+    "year": "Ano",
+    "quarter": "Trimestre",
+    "month": "Mês",
+    "week": "Semana",
+    "weekday": "Dia da semana",
+    "day": "Dia",
+    "hour": "Hora",
+    "minute": "Minuto",
+    "second": "Segundo",
+    "iso_year": "Ano ISO",
+    "iso_week": "Semana ISO",
+    "iso_weekday": "Dia da semana ISO"
+   }
+  }
+ },
+ "calc": {
+  "bin_panel_title": "Faixas",
+  "bin_panel_desc": "Divide o campo em faixas",
+  "bin_panel_option_widths": "Faixas do mesmo tamanho",
+  "bin_panel_option_counts": "Faixas com a mesma quantidade",
+  "bin_panel_number": "Número de faixas",
+  "log_panel_title": "Logaritmo",
+  "log_panel_desc": "Aplica logaritmo ao campo",
+  "log_panel_number": "Base"
+ },
+ "autoviz": {
+  "title": "Gráfico automático",
+  "description": "Escolha os campos. Os gráficos possíveis acendem, e o melhor recebe uma estrela.",
+  "recommended": "Recomendado",
+  "apply_best": "Usar o recomendado",
+  "hint": "{{count}} tipos de gráfico servem",
+  "empty": "ou clique em um tipo aceso para começar",
+  "based_on_view": "Pelos campos do gráfico atual, {{count}} tipos servem",
+  "selected_count": "{{count}} campos escolhidos",
+  "clear": "Limpar",
+  "uses": "Usa: {{fields}}",
+  "select_hint": "Escolha campos à esquerda. Use <k></k>+clique para vários",
+  "refine_hint": "Clique ou use <k></k>+clique nos campos para ajustar",
+  "collapse": "Recolher",
+  "expand": "Mostrar gráfico automático",
+  "charts": {
+   "table": "Tabela",
+   "highlight_table": "Tabela com destaque",
+   "heatmap": "Mapa de calor",
+   "bar": "Barras",
+   "stacked_bar": "Barras empilhadas",
+   "grouped_bar": "Barras lado a lado",
+   "line": "Linhas",
+   "area": "Área",
+   "histogram": "Histograma",
+   "scatter": "Dispersão",
+   "circle_view": "Círculos",
+   "pie": "Pizza",
+   "boxplot": "Caixa",
+   "poi_map": "Mapa de pontos",
+   "choropleth_map": "Mapa por região"
+  },
+  "reason": {
+   "need_fields": "Escolha pelo menos um campo",
+   "need_dimension": "Precisa de um grupo",
+   "need_two_dimensions": "Precisa de dois grupos",
+   "too_many_dimensions": "Grupos demais para este gráfico",
+   "need_measure": "Precisa de um valor",
+   "need_two_measures": "Precisa de dois valores",
+   "need_single_measure": "Precisa de um só valor",
+   "too_many_measures": "Valores demais para este gráfico",
+   "need_temporal": "Precisa de uma data",
+   "need_temporal_or_ordinal": "Precisa de uma data ou ordem",
+   "need_raw_measure": "Precisa de um valor, não da contagem",
+   "need_lon_lat": "Precisa de longitude e latitude",
+   "need_geo_feature": "Precisa de um mapa de regiões"
+  }
+ },
+ "data_table": {
+  "rows_one": "<b>{{value}}</b> linha",
+  "rows_other": "<b>{{value}}</b> linhas",
+  "rows_filtered": "<b>{{value}}</b> de {{total}} linhas",
+  "columns_one": "<b>{{value}}</b> coluna",
+  "columns_other": "<b>{{value}}</b> colunas",
+  "range": "<b>{{from}} a {{to}}</b> de {{total}}",
+  "clear": "Limpar",
+  "clear_filters": "Limpar filtros",
+  "no_rows": "Sem dados",
+  "no_matching_rows": "Nenhuma linha com esses filtros",
+  "remove_filter": "Tirar o filtro de {{name}}",
+  "n_values_one": "{{count}} valor",
+  "n_values_other": "{{count}} valores",
+  "semantic_type": "Tipo de dado",
+  "column_options": "Opções de {{name}}",
+  "sort_asc": "Do menor para o maior",
+  "sort_desc": "Do maior para o menor",
+  "clear_sort": "Tirar a ordem",
+  "filter": "Filtrar...",
+  "clear_filter": "Tirar o filtro",
+  "empty_value": "(vazio)",
+  "unique_count": "{{value}} diferentes",
+  "unique_values": "valores diferentes",
+  "distinct_ratio": "{{percent}}% diferentes",
+  "other": "Outros ({{count}})",
+  "avg": "média {{value}}",
+  "row_count_one": "{{value}} linha",
+  "row_count_other": "{{value}} linhas"
+ }
+}

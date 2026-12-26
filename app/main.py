@@ -3,14 +3,16 @@ import base64
 import glob
 import logging
 import os
+import re
 import sys
 import tempfile
+from datetime import date, datetime
 
-from . import conferencia, documentos, extrato, leitor, relatorio
+from . import analista, conferencia, documentos, extrato, leitor, relatorio
 from .nuvem import Nuvem, novo_codigo
 from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
 
-VERSAO = "0.4.0"
+VERSAO = "0.5.0"
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 EXT = ".ajcaixa"
 
@@ -37,6 +39,12 @@ def ler_pacote(caminho):
         raise Erro("O arquivo é grande demais.")
     with open(caminho, "rb") as f:
         return f.read()
+
+
+def _ano_mes(mes):
+    if not isinstance(mes, str) or not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", mes):
+        raise Erro("Escolha o mês.")
+    return int(mes[:4]), int(mes[5:])
 
 
 def ponte(f):
@@ -100,7 +108,7 @@ class Api:
         return {
             "lancamentos": l, "entrou": soma("entrada"), "saiu": soma("compra"),
             "porSocio": [{**s, "valor": soma("compra", s["id"])} for s in self._livro.socios().values()],
-            "alertas": conferencia.alertas(l, banco), "banco": banco,
+            "alertas": conferencia.alertas(l, banco), "banco": banco, "analise": analista.analisar(l),
             "extratos": [{k: e[k] for k in ("banco", "conta", "inicio", "fim", "socio", "em")} for e in extratos], "falhas": self._livro.verificar(),
             "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""), "nuvem": bool(self._nuvem.codigo()),
             "razao": self._livro._config("razao", ""), "cnpj": documentos.formatar(self._livro._config("cnpj", "")),
@@ -140,7 +148,7 @@ class Api:
     @ponte
     def registrar(self, tipo, dados):
         self._logado()
-        if not isinstance(dados, dict) or tipo == "extrato":
+        if not isinstance(dados, dict) or tipo in ("extrato", "ciencia"):
             raise Erro("Registro inválido.")
         dados = dict(dados)
         dados.pop("lido", None)
@@ -212,18 +220,59 @@ class Api:
             self._logado()
         return self._nuvem.sincronizar(confirmar is True)
 
+    # ---------- prestação de contas ----------
+    def _contas(self, mes):
+        ano, m = _ano_mes(mes)
+        r = relatorio.fechar(self._livro.lancamentos(), ano, m)
+        assinou = {}
+        for c in self._livro.do_tipo("ciencia"):
+            if c["mes"] == mes:
+                assinou[c["socio_id"]] = c  # vale a mais recente
+        r["socios"] = [{"nome": s["nome"], "eu": s["id"] == self._livro.eu, "assinatura": assinou.get(s["id"]) and {
+            **{k: assinou[s["id"]][k] for k in ("em", "acordo", "motivo", "saldo")}, "vale": assinou[s["id"]]["selo"] == r["selo"]}}
+            for s in self._livro.socios().values()]
+        r["encerrado"] = mes < date.today().isoformat()[:7]
+        return r
+
+    @ponte
+    def contas(self, mes):
+        self._logado()
+        return self._contas(mes)
+
+    @ponte
+    def assinar_contas(self, mes, selo, acordo, motivo):
+        """O selo é o do resumo que o sócio viu na tela. Se algo chegou depois, ele precisa olhar de novo."""
+        self._logado()
+        if self._livro.verificar():
+            raise Erro("O histórico está adulterado. O mês não pode ser assinado.")
+        r = self._contas(mes)
+        if r["selo"] != selo:
+            raise Erro("O mês mudou enquanto você olhava. Confira os novos valores e assine de novo.")
+        self._livro.registrar("ciencia", {"mes": mes, "selo": selo, "saldo": r["final"], "acordo": acordo is True, "motivo": str(motivo or "")})
+
+    def _assinaturas(self, mes):
+        saida = []
+        for s in self._contas(mes)["socios"]:
+            a = s["assinatura"]
+            if not a:
+                saida.append(f"{s['nome']}: ainda não assinou.")
+                continue
+            quando = datetime.fromisoformat(a["em"]).astimezone(relatorio.BRASILIA).strftime("%d/%m/%Y às %H:%M")
+            texto = "de acordo" if a["acordo"] else f"com ressalva: {a['motivo']}"
+            saida.append(f"{s['nome']}: {texto}. Assinado em {quando}." + ("" if a["vale"] else " O mês mudou depois desta assinatura."))
+        return saida
+
     # ---------- livro-caixa ----------
     def _gerar_livro(self, mes, formato):
-        import re
-        if not isinstance(mes, str) or not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", mes) or formato not in ("csv", "pdf"):
-            raise Erro("Escolha o mês.")
+        ano, m = _ano_mes(mes)
+        if formato not in ("csv", "pdf"):
+            raise Erro("Formato inválido.")
         if self._livro.verificar():
             raise Erro("O histórico está adulterado. O livro-caixa não pode ser gerado.")
-        ano, m = int(mes[:4]), int(mes[5:])
         dados = relatorio.montar(self._livro.lancamentos(), ano, m)
         if formato == "csv":
             return relatorio.em_csv(*dados)
-        return relatorio.em_pdf(*dados, ano, m, self._livro._config("razao", "") or "AJ Serviços de Construção", self._livro._config("cnpj", ""))
+        return relatorio.em_pdf(*dados, ano, m, self._livro._config("razao", "") or "AJ Serviços de Construção", self._livro._config("cnpj", ""), self._assinaturas(mes))
 
     @ponte
     def livro_caixa(self, mes, formato):
@@ -366,8 +415,9 @@ def autoteste(saida):
             assert not api.painel()["dados"]["falhas"]
             import ssl
             assert ssl.create_default_context().get_ca_certs() is not None
-            assert "zxing-cpp" in api.licencas()["dados"]
+            assert "zxing-cpp" in api.licencas()["dados"] and "graphic-walker" in api.licencas()["dados"]
             assert api._gerar_livro("2026-01", "pdf").startswith(b"%PDF")
+            analise = api.painel()["dados"]["analise"]
             api.sair()
             j = webview.create_window("autoteste", os.path.join(WEB, "index.html"), js_api=api, hidden=True)
             api._janela = j
@@ -380,10 +430,17 @@ def autoteste(saida):
                         if res["tela"] == "login":
                             break
                         time.sleep(0.5)
+                    j.evaluate_js("(()=>{const e=document.createElement('div');e.id='teste';e.style.width='600px';document.body.append(e);const s=document.createElement('script');s.src='painel-bi.js';"
+                                  "s.onload=()=>PainelBI.grafico(e,...%s);document.head.append(s)})()" % json.dumps([analise["graficos"][0], analise["campos"], analise["dados"]]))
+                    for _ in range(60):
+                        res["painel"] = j.evaluate_js("document.querySelector('#teste>*')?.shadowRoot?.querySelectorAll('canvas').length||0")
+                        if res["painel"]:
+                            break
+                        time.sleep(0.5)
                 finally:
                     j.destroy()
             webview.start(olhar)
-            assert res.get("tela") == "login", res
+            assert res.get("tela") == "login" and res.get("painel"), res
             api._livro.db.close()
         res["ok"] = True
     except BaseException as e:

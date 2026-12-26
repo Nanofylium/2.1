@@ -31,6 +31,19 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: painel/package-lock.json
+      - name: Montar o painel de BI
+        shell: pwsh
+        working-directory: painel
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'O npm falhou.' }
+          node gerar.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'O painel não foi gerado.' }
       - run: python licencas.py
         env:
           PYTHONUTF8: "1"
