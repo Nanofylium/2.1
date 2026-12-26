@@ -82,6 +82,11 @@ class _No:
             r = hashlib.sha256(self.msg).digest()
         elif cod == 0x02:
             r = hashlib.sha1(self.msg).digest()
+        elif cod == 0x03:  # só aparece em provas antigas
+            try:
+                r = hashlib.new("ripemd160", self.msg).digest()
+            except ValueError:
+                raise ProvaInvalida("este computador não calcula RIPEMD-160") from None
         elif cod == 0xf0:
             r = self.msg + arg
         elif cod == 0xf1:
