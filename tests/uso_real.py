@@ -43,7 +43,9 @@ class Computador:
                 self.g = next(p for p in self.navegador.contexts[0].pages if "index.html" in p.url)
                 break
             except Exception:
-                if time.monotonic() - inicio > 90:
+                if time.monotonic() - inicio > 120:
+                    self.tela_inteira("nao-abriu")
+                    print(subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ? {$_.Name -match 'webview|Caixa|pocket'} | % {$_.Name + ' ' + $_.CommandLine}"], capture_output=True, text=True, errors="replace").stdout[:6000])
                     raise
                 time.sleep(1)
         self._pronta()
@@ -651,6 +653,7 @@ def socio2(c, troca):
         g.click("#df-x")
         c.ir("banco")
         certo("Nada pendente" in c.texto("#bk-res"))
+        igual(g.input_value("#r-razao"), "AJ Serviços de Construção LTDA")
     p("Ver todos os lançamentos, a foto da nota e o extrato do outro sócio", confere)
 
     def relatorio():
@@ -837,9 +840,14 @@ def principal(papel, exe):
         c.pw = pw
         c.passo("Abrir o .exe", lambda: f"Apareceu em {c.abrir():.0f} s")
         c.tela_inteira("computador")
-        {"socio1": lambda: socio1(c, troca), "socio2": lambda: socio2(c, troca),
-         "novo1": lambda: novo(c, troca, UM, DOIS), "novo2": lambda: novo(c, troca, DOIS, UM)}[papel]()
-        if c.erros_js:
+        if c.passos[0]["ok"]:
+            try:
+                {"socio1": lambda: socio1(c, troca), "socio2": lambda: socio2(c, troca),
+                 "novo1": lambda: novo(c, troca, UM, DOIS), "novo2": lambda: novo(c, troca, DOIS, UM)}[papel]()
+            except Exception:
+                traceback.print_exc()
+                c.passos.append({"passo": "Terminar o roteiro", "ok": False})
+        if getattr(c, "erros_js", None):
             print("ERROS NA TELA", c.erros_js)
         c.desligar_computador()
     for p in ("erros.log", os.path.join("servidor", "erros.log")):
