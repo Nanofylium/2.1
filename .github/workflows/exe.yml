@@ -43,6 +43,7 @@ jobs:
       - name: Rede que bloqueia o caminho direto
         run: |
           sudo iptables -A OUTPUT -p udp ! --dport 53 -j DROP
+          trap "sudo iptables -D OUTPUT -p udp ! --dport 53 -j DROP" EXIT
           python tests/ligacao_ao_vivo.py
   windows:
     runs-on: windows-latest

@@ -95,15 +95,14 @@ def dupla(computador):
     return a, b
 
 
-def receber(c, n):
-    total = 0
+def receber(c, outro):
+    """Espera c ter tudo que o outro tem. A contagem de novos não serve: parte pode chegar junto com um envio."""
+    tudo = {r[0] for r in outro.livro.db.execute("SELECT hash FROM registros")}
 
     def chegou():
-        nonlocal total
-        total += c.nuvem.sincronizar()["novos"]
-        return total >= n
+        c.nuvem.sincronizar()
+        return tudo <= {r[0] for r in c.livro.db.execute("SELECT hash FROM registros")}
     esperar(chegou)
-    assert total == n
 
 
 def test_cada_um_com_o_seu_banco(dupla):
@@ -111,8 +110,8 @@ def test_cada_um_com_o_seu_banco(dupla):
     a.lancar("entrada", entrada())
     foto = os.urandom(3_000_000)
     b.lancar("compra", compra(nota=b.livro.guardar_foto(foto)))
-    receber(a, 1)
-    receber(b, 1)
+    receber(a, b)
+    receber(b, a)
     assert a.livro.foto(L._sha(foto)) == foto and saldo(a.livro) == saldo(b.livro)
     # o primeiro computador aprendeu sozinho o endereço do segundo
     assert a.srv.config()["pares"] == [b.srv.url()[6:]] and b.srv.config()["pares"] == [a.srv.url()[6:]]
@@ -129,8 +128,8 @@ def test_qualquer_um_pode_desligar(dupla, sai):
     esperar(lambda: not fica.srv.situacao()["par"])
     fora.ligar()
     fora.nuvem.sincronizar()
-    receber(fica, 1)
-    receber(fora, 1)
+    receber(fica, fora)
+    receber(fora, fica)
     assert saldo(fora.livro) == saldo(fica.livro) and fora.livro.verificar() == fica.livro.verificar() == []
 
 
@@ -141,13 +140,13 @@ def test_troca_com_os_programas_fechados(dupla):
     esperar(lambda: b.srv.situacao()["par"])
     time.sleep(2)
     a.desligar()  # agora A sai, e B ainda recebe do próprio banco
-    receber(b, 1)
+    receber(b, a)
 
 
 def test_computador_perdido_volta_do_outro(dupla, computador):
     a, b = dupla
     a.lancar("entrada", entrada())
-    receber(b, 1)
+    receber(b, a)
     a.desligar()
     novo = computador(b.codigo)
     novo.nuvem.sincronizar(confirmar=True)
