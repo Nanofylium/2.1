@@ -1,0 +1,58 @@
+name: Usar o .exe como um sócio
+on:
+  workflow_dispatch:
+  push:
+    paths: [tests/uso_real.py, .github/workflows/uso.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  GERADO: "52751641845"  # execução de "Gerar o .exe" que será testada
+  PYTHONUTF8: "1"
+jobs:
+  # Cada papel roda em um computador diferente. O anterior já não existe quando o próximo começa.
+  socio1:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps: &passos
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -q -r requirements.txt playwright pywinauto pypdfium2
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaixaAJ
+          path: baixados
+          run-id: ${{ env.GERADO }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: github.job != 'socio1'
+        with:
+          name: ${{ github.job == 'socio2' && 'troca-socio1' || 'troca-socio2' }}
+          path: troca
+      - run: python tests/uso_real.py ${{ matrix.papel || github.job }} baixados/CaixaAJ.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: troca-${{ matrix.papel || github.job }}
+          path: troca
+          retention-days: 3
+  socio2:
+    needs: socio1
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps: *passos
+  novo:
+    needs: socio2
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        papel: [novo1, novo2]
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps: *passos
