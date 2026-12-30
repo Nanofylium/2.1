@@ -207,7 +207,7 @@ class Computador:
         if nota:
             self.g.click("#c-nota")
             self.dialogo(nota)
-            self.g.wait_for_function("!document.getElementById('c-lido').textContent.startsWith('Lendo')", timeout=90000)
+            self.g.wait_for_function("!/^(Lendo|Sem a foto)/.test(document.getElementById('c-lido').textContent)", timeout=90000)
             lido = self.texto("#c-lido")
         self.preencher("c", **k)
         return lido

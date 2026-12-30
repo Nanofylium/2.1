@@ -7,7 +7,7 @@ permissions:
   contents: read
   actions: read
 env:
-  GERADO: "52751641845"  # execução de "Gerar o .exe" que será testada
+  GERADO: "52768661263"  # execução de "Gerar o .exe" que será testada
   PYTHONUTF8: "1"
 jobs:
   # Cada papel roda em um computador diferente. O anterior já não existe quando o próximo começa.
