@@ -567,8 +567,12 @@ $('dc-x').addEventListener('click', () => $('dc').close());
 const receber = () => agir(async () => {
   const r = await api('importar');
   if (!r) return;
-  r.confirmar ? pedeConfirmacao(r.confirmar, recebido) : await recebido(r);
+  if (r.precisaCodigo) return pedeCodigo(async c => tratar(await api('importar_com_codigo', c)));
+  await tratar(r);
 });
+const tratar = async r => {
+  r.confirmar ? pedeConfirmacao(r.confirmar, recebido) : await recebido(r);
+};
 $('p-imp').addEventListener('click', receber);
 $('b-imp').addEventListener('click', receber);
 $('b-exp').addEventListener('click', () => agir(async () => { if (await api('exportar')) toast('Arquivo salvo. Envie-o ao outro sócio.'); }));
@@ -586,11 +590,21 @@ $('dl-x').addEventListener('click', () => $('dl').close());
 
 /* ---------- envio automático ---------- */
 let ultimoEnvio = null, falhaNuvem = '';
+function copia(s) {
+  const c = s.correio;
+  if (!s.usaCorreio) return 'Desligada. Os registros só chegam ao outro sócio quando os dois computadores estiverem ligados, e não há cópia fora deles.';
+  if (!c?.ligado) return 'Ainda não alcancei a rede. Os registros estão guardados neste computador.';
+  return c.guardados < c.total ? `${c.guardados} de ${c.total} registros guardados. O envio continua.` : `Todos os ${c.total} registros estão guardados na rede.`;
+}
 function estadoNuvem() {
+  $('n-correio').checked = !!P.servidor?.usaCorreio;
+  $('n-correio-area').hidden = !P.servidor;
+  $('n-copia').textContent = P.servidor ? copia(P.servidor) : '';
+  $('n-ficha-t').textContent = P.ficha ? 'A ficha já foi salva. Guarde uma cópia impressa fora do computador.' : 'Falta salvar a ficha. Sem ela, se os dois computadores se perderem, não há como ler a cópia da rede.';
   const s = P.servidor, troca = ultimoEnvio ? ` Última troca às ${ultimoEnvio.toLocaleTimeString('pt-BR')}.` : '';
   $('n-estado').textContent = !P.nuvem ? 'Cada computador guarda tudo, e os dois trocam os registros direto, cifrados. Não há computador principal nem servidor para alugar.'
-    : s ? (falhaNuvem || (!s.ligado ? 'O banco de dados deste computador está abrindo.' : s.par ? 'Ligado ao computador do outro sócio. Os dois estão iguais.'
-      : !s.conhece ? 'Ligado. Falta o outro sócio usar o código.' : s.internet ? 'O computador do outro sócio está desligado ou sem internet. Os registros vão quando os dois estiverem ligados.' : 'Sem internet. Os registros vão quando ela voltar.'))
+    : s ? (falhaNuvem || (!s.ligado ? 'O banco de dados deste computador está abrindo.' : s.par ? 'Ligado direto ao computador do outro sócio. Os dois estão iguais.'
+      : s.conhece ? 'O computador do outro sócio não está ligado agora.' + (s.usaCorreio ? ' Ele recebe pela cópia na rede quando abrir o programa.' : '') : 'Ligado. Falta o outro sócio usar o código.'))
       + ' A troca continua com o programa fechado e liga junto com o Windows.'
     : (falhaNuvem || 'Ligado.') + troca;
 }
@@ -646,6 +660,8 @@ $('n-aqui').addEventListener('click', () => agir(async () => {
   await nuvem();
   toast('Envio automático ligado. Agora mande o código ao outro sócio.');
 }, 'n-aqui-err'));
+$('n-ficha').addEventListener('click', () => agir(async () => { if (await api('salvar_ficha')) { await pinta(); toast('Ficha salva. Imprima e guarde em lugar fechado.'); } }));
+$('n-correio').addEventListener('change', e => agir(async () => { await api('usar_correio', e.target.checked); await pinta(); }));
 $('n-copiar').addEventListener('click', () => agir(async () => {
   const c = await api('nuvem_codigo');
   try { await navigator.clipboard.writeText(c); }
@@ -662,14 +678,20 @@ $('n-copiar').addEventListener('click', () => agir(async () => {
 }));
 $('n-agora').addEventListener('click', () => agir(async () => { await nuvem(); if (!$('dc').open) toast('Tudo enviado e recebido.'); }));
 $('n-sair').addEventListener('click', () => agir(async () => { await api('nuvem_sair'); ultimoEnvio = null; falhaNuvem = ''; await pinta(); toast('Envio automático desligado. Nada foi apagado.'); }));
-const pedeCodigo = () => { $('fk').reset(); $('q-err').textContent = ''; $('dn').showModal(); };
-$('p-cod').addEventListener('click', pedeCodigo);
-$('n-cod').addEventListener('click', pedeCodigo);
+let aoColar = null;
+const pedeCodigo = f => { aoColar = f; $('fk').reset(); $('q-err').textContent = ''; $('dn').showModal(); };
+$('p-cod').addEventListener('click', () => pedeCodigo());
+$('n-cod').addEventListener('click', () => pedeCodigo());
 $('q-x').addEventListener('click', () => $('dn').close());
 $('fk').addEventListener('submit', e => {
   e.preventDefault();
   agir(async () => {
-    toast('Procurando o computador do outro sócio. Pode levar até dois minutos.');
+    if (aoColar) {
+      const c = $('q-codigo').value, f = aoColar;
+      $('dn').close();
+      return f(c);
+    }
+    toast('Procurando os registros do outro sócio. Pode levar alguns minutos.');
     await api('nuvem_entrar', $('q-codigo').value);
     $('q-codigo').value = '';
     $('dn').close();

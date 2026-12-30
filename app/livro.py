@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS registros(
   corpo TEXT NOT NULL, assinatura TEXT NOT NULL, UNIQUE(corrente, n));
 CREATE TABLE IF NOT EXISTS fotos(hash TEXT PRIMARY KEY, dados BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS incidentes(id INTEGER PRIMARY KEY, em TEXT NOT NULL, texto TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS fotos_perdidas(hash TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS config(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
 """
 for _t in ("registros", "fotos", "incidentes"):
@@ -423,6 +424,10 @@ class Livro:
         l = self.db.execute("SELECT dados FROM fotos WHERE hash=?", (h,)).fetchone()
         return l[0] if l else None
 
+    def fotos_perdidas(self):
+        """Fotos que a rede não devolveu. O registro continua, e a falta aparece em Ocorrências."""
+        return {h for (h,) in self.db.execute("SELECT hash FROM fotos_perdidas") if self.foto(h) is None}
+
     # ---------- leitura ----------
     def do_tipo(self, tipo):
         with self.trava:
@@ -457,7 +462,7 @@ class Livro:
     def verificar(self):
         """Refaz toda a conferência. Lista vazia significa livro íntegro."""
         with self.trava:
-            falhas, pos, conhecidos = [], {}, set(self.socios())
+            falhas, pos, conhecidos, perdidas = [], {}, set(self.socios()), self.fotos_perdidas()
             for h, corrente, n, corpo, ass in self._linhas():
                 try:
                     r = abrir_registro(corpo, ass)
@@ -472,7 +477,7 @@ class Livro:
                     falhas.append(f"Falta um registro antes do registro {n} de uma das correntes.")
                 elif r["socio"] not in conhecidos or (ps and r["socio"] != ps):
                     falhas.append(f"O registro {n} não pertence a um sócio cadastrado.")
-                if anexo(r["dados"]) and self.foto(anexo(r["dados"])) is None:
+                if anexo(r["dados"]) and anexo(r["dados"]) not in perdidas and self.foto(anexo(r["dados"])) is None:
                     falhas.append(f"A foto ou o PDF do registro {n} sumiu.")
                 pos[corrente] = (n, h, r["socio"])
             for ch, topo in self.db.execute("SELECT chave,valor FROM config WHERE chave LIKE 'topo:%'"):
@@ -496,7 +501,8 @@ class Livro:
             for r in regs:
                 nota = anexo(json.loads(r["corpo"])["dados"])
                 if nota:
-                    fotos[nota] = _b64(self.foto(nota))
+                    dados = self.foto(nota)
+                    fotos[nota] = dados and _b64(dados)
             return gzip.compress(_json({"formato": 1, "empresa": self.empresa(), "registros": regs, "fotos": fotos}).encode(), mtime=0)
 
     @staticmethod
@@ -591,10 +597,12 @@ class Livro:
 
             if novos and not confirmar:
                 return {"confirmar": list(novos.values())}
-            guardar = {}
+            guardar, perdidas = {}, set()
             for r, _, _ in incluir:
                 nota = anexo(r["dados"])
-                if nota and self.foto(nota) is None:
+                if nota and nota in fotos and fotos[nota] is None and self.foto(nota) is None:
+                    perdidas.add(nota)
+                elif nota and self.foto(nota) is None:
                     try:
                         dados = base64.b64decode(fotos[nota], validate=True)
                     except (KeyError, ValueError, TypeError):
@@ -606,6 +614,9 @@ class Livro:
                 self._gravar_config("empresa", empresa)
                 for h, dados in guardar.items():
                     self.db.execute("INSERT INTO fotos VALUES(?,?)", (h, dados))
+                for h in perdidas:
+                    self.db.execute("INSERT OR IGNORE INTO fotos_perdidas VALUES(?)", (h,))
+                    self.incidente(f"A foto ou o PDF de código {h[:12]} não foi encontrado na recuperação. O registro foi mantido.")
                 for r, corpo, ass in incluir:
                     self.db.execute("INSERT INTO registros VALUES(?,?,?,?,?)", (r["hash"], r["corrente"], r["n"], corpo, ass))
                     self._gravar_config("topo:" + r["corrente"], f"{r['n']}:{r['hash']}")

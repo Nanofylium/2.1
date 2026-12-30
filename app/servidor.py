@@ -126,7 +126,13 @@ class Servidor:
 
     def situacao(self):
         e = _ler(self._estado) if self.rodando() else {}
-        return {"ligado": bool(e), "internet": bool(e.get("internet")), "par": bool(e.get("par")), "conhece": bool(self.config().get("pares"))}
+        return {"ligado": bool(e), "internet": bool(e.get("internet")), "par": bool(e.get("par")), "conhece": bool(self.config().get("pares")),
+                "usaCorreio": self.usa_correio(), "correio": e.get("correio")}
+
+    def usa_correio(self, ligado=None):
+        if ligado is not None:
+            self._mudar(correio=ligado)
+        return self.config().get("correio", True)
 
     def criar(self, codigo=None):
         """Prepara este computador, sozinho ou com o código do outro sócio. Devolve o código daqui, que continua valendo depois."""
@@ -139,9 +145,10 @@ class Servidor:
         if not cfg or (outro and outro["senha"] != cfg["senha"]):
             if self.rodando():
                 self.desligar()
-            dados = os.path.join(self.pasta, "dados")
-            if os.path.exists(dados):  # banco sem a senha dele não serve mais, mas não se apaga
-                os.rename(dados, f"{dados}-antigo-{int(time.time())}")
+            for nome in ("dados", "correio.db"):  # sem a senha dele, o banco não serve mais, mas não se apaga
+                velho = os.path.join(self.pasta, nome)
+                if os.path.exists(velho):
+                    os.rename(velho, f"{velho}-antigo-{int(time.time())}")
             segredo, quem = novo_segredo()
             senha, url = outro["senha"] if outro else secrets.token_urlsafe(32), "p2p://" + quem
             _gravar(self._config, {"url": url, "email": EMAIL, "senha": senha, "segredo": segredo, "codigo": novo_codigo(url, EMAIL, senha, outro and outro["chave"]),
@@ -158,13 +165,13 @@ class Servidor:
             self._mudar(pares=[quem, *pares][:4])
 
     def esperar_par(self, espera=60):
-        """Espera a primeira cópia completa com o outro computador. Enquanto ela anda, o prazo recomeça."""
+        """Espera a primeira cópia completa, direto do outro computador ou pelo correio. Enquanto ela anda, o prazo recomeça."""
         fim, antes = time.monotonic() + espera, 0
         while time.monotonic() < fim:
             e = _ler(self._estado)
-            if e.get("par"):
+            if e.get("par") or (e.get("correio") or {}).get("recebeu"):
                 return True
-            if e.get("copiados", 0) != antes:
+            if e.get("copiados", 0) != antes or (e.get("correio") or {}).get("pendentes"):  # ainda procura uma foto
                 fim, antes = time.monotonic() + espera, e.get("copiados", 0)
             time.sleep(0.3)
         return False
@@ -283,11 +290,12 @@ def servir(pasta, versao=""):
         if os.path.exists(sobra):
             os.unlink(sobra)
     banco = rede = grupo = None
-    copias = {}
+    copias, correio = {}, None
     try:
         from .copia import Copiador
+        from .correio import Correio
         from .ligacao import Ligacao
-        ultimo, espera, tentar_rede = None, 1, 0
+        ultimo, espera, tentar_rede, tentar_correio = None, 1, 0, 0
         while not os.path.exists(parar) and controle.ativo():
             if banco is None or banco.poll() is not None:
                 if banco:
@@ -319,7 +327,15 @@ def servir(pasta, versao=""):
                 if quem not in copias:
                     copias[quem] = Copiador(rede, quem, cfg)
                     copias[quem].start()
-            agora = {"versao": versao, "internet": bool(rede and rede.na_internet()), "par": any(c.ligado for c in copias.values()), "copiados": sum(c.copiados for c in copias.values())}
+            if controle.usa_correio() and (correio is None or not correio.is_alive()) and time.monotonic() >= tentar_correio:
+                tentar_correio = time.monotonic() + 60
+                correio = Correio(pasta, cfg, lambda: controle.config()["porta"], controle.novo_par)
+                correio.start()
+            elif correio and not controle.usa_correio():
+                correio.parar.set()
+                correio = None
+            agora = {"versao": versao, "internet": bool(rede and rede.na_internet()), "par": any(c.ligado for c in copias.values()), "copiados": sum(c.copiados for c in [*copias.values(), *([correio] if correio else [])]),
+                     "correio": correio and correio.situacao()}
             if agora != ultimo:
                 _gravar(estado, agora)
                 ultimo = agora
@@ -327,6 +343,9 @@ def servir(pasta, versao=""):
     finally:
         for c in copias.values():
             c.parar.set()
+        if correio:
+            correio.parar.set()
+            correio.join(15)
         if rede:
             rede.fechar()
         if banco and banco.poll() is None:

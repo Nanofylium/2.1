@@ -120,3 +120,31 @@ def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=(), fin
         Table([["_" * 45, "_" * 45, "_" * 45], ["Sócio", "Sócio", "Contador e CRC"]], style=[("ALIGN", (0, 0), (-1, -1), "CENTER"), ("FONTSIZE", (0, 0), (-1, -1), 8)]),
     ], onFirstPage=rodape, onLaterPages=rodape)
     return s.getvalue()
+
+
+def ficha(empresa, codigo, socios):
+    """Ficha de recuperação: o que é preciso para trazer tudo de volta em um computador novo."""
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+    texto = ParagraphStyle("t", fontName="Helvetica", fontSize=11, leading=15, spaceAfter=8)
+    titulo = ParagraphStyle("h", parent=texto, fontName="Helvetica-Bold", fontSize=18, leading=23)
+    mono = ParagraphStyle("m", parent=texto, fontName="Courier", fontSize=9.5, leading=13, splitLongWords=1)
+    p = lambda t, e=texto: Paragraph(escape(t), e)
+    q = QrCodeWidget(codigo, barLevel="L")
+    x0, y0, x1, y1 = q.getBounds()
+    lado = 230
+    d = Drawing(lado, lado, transform=[lado / (x1 - x0), 0, 0, lado / (y1 - y0), 0, 0])
+    d.add(q)
+    saida = io.BytesIO()
+    SimpleDocTemplate(saida, pagesize=A4, leftMargin=56, rightMargin=56, topMargin=50, bottomMargin=50, title="Ficha de recuperação do Caixa AJ").build([
+        p("Ficha de recuperação do Caixa AJ", titulo), p(f"{empresa}. Sócios: {', '.join(socios)}."),
+        p("Guarde esta ficha fora do computador, em lugar fechado, como um cofre. Quem tem o código abaixo consegue ler os dados do caixa. Não mande por e-mail nem por grupo."),
+        p("Para recuperar tudo em um computador novo:"),
+        p("1. Baixe o CaixaAJ e abra."), p('2. Clique em "Usar código de conexão" e cole o código desta ficha. O QR code traz o mesmo texto.'),
+        p("3. Confirme os dois sócios e entre com a sua senha de sempre."),
+        p("A senha não está nesta ficha e ninguém consegue recuperá-la. Sem ela, dá para ver os dados, mas não para lançar em seu nome."),
+        Spacer(1, 6), p(codigo, mono), Spacer(1, 6), d])
+    return saida.getvalue()

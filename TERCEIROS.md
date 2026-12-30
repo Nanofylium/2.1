@@ -11,6 +11,7 @@
 | [Graphic Walker](https://github.com/Kanaries/graphic-walker) | Painel de BI | Apache-2.0 |
 | [PocketBase](https://github.com/pocketbase/pocketbase) | Banco de dados do servidor, dentro do `.exe` ou alugado | MIT |
 | [iroh](https://github.com/n0-computer/iroh) | Liga os computadores dos sócios sem servidor alugado | MIT ou Apache-2.0 |
+| [nostr-sdk](https://github.com/rust-nostr/nostr), do protocolo aberto [Nostr](https://github.com/nostr-protocol/nips) | Cópia cifrada na rede | MIT |
 | [pyHanko](https://github.com/MatthiasValvekens/pyHanko) | Assina PDF com certificado digital | MIT |
 | [ReportLab](https://www.reportlab.com/opensource/) | Livro-caixa em PDF | BSD-3-Clause |
 | Pillow e NumPy | Tratamento das fotos | MIT-CMU e BSD-3-Clause |

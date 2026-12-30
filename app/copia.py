@@ -93,7 +93,13 @@ class Copiador(threading.Thread):
     def __init__(self, rede, destino, cfg):
         super().__init__(daemon=True)
         self.rede, self.destino, self.cfg = rede, destino, cfg
+        self.a = self.b = None
         self.ligado, self.copiados, self.parar = False, 0, threading.Event()
+
+    def iguais(self):
+        """Códigos que os dois lados já têm."""
+        a, b = self.a, self.b
+        return [h for t in a.tem for h in list(a.tem[t]) if h in b.tem[t]]
 
     def _copiou(self):
         self.copiados += 1
@@ -106,7 +112,7 @@ class Copiador(threading.Thread):
                 if not a:
                     a, b = (Banco(p, self.cfg["email"], self.cfg["senha"]) for p in (self.rede.porta, porta))
                 igualar(a, b, self._copiou)
-                self.ligado = True
+                self.a, self.b, self.ligado = a, b, True
             except (OSError, http.client.HTTPException, Recusado, TimeoutError):
                 a, self.ligado = None, False  # o outro pode ter voltado com outro banco: relê tudo
             except Exception:

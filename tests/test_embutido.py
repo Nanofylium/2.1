@@ -1,4 +1,5 @@
 """Servidor dentro do programa e ligação direta entre os sócios."""
+import asyncio
 import os
 import socket
 import threading
@@ -6,11 +7,14 @@ import time
 import urllib.request
 
 import iroh
+import nostr_sdk
 import pytest
 
 from app import VERSAO, livro as L
 from app import nuvem as N
-from app import copia, ligacao, servidor as S
+from app import copia, correio, ligacao, servidor as S
+
+from app.main import Api
 
 from .test_caixa import SENHA, compra, entrada, saldo, scrypt_rapido  # noqa: F401
 
@@ -23,7 +27,25 @@ def esperar(f, tempo=30):
         time.sleep(0.1)
 
 @pytest.fixture
-def local(monkeypatch):
+def relays():
+    """Dois servidores Nostr de verdade, nesta máquina."""
+    laco = asyncio.new_event_loop()
+    threading.Thread(target=laco.run_forever, daemon=True).start()
+
+    async def abrir():
+        todos = [nostr_sdk.LocalRelay() for _ in range(2)]
+        for r in todos:
+            await r.run()
+        return todos, [str(await r.url()) for r in todos]
+    todos, urls = asyncio.run_coroutine_threadsafe(abrir(), laco).result(20)
+    yield todos, urls
+    for r in todos:
+        r.shutdown()
+    laco.call_soon_threadsafe(laco.stop)
+
+
+@pytest.fixture
+def local(monkeypatch, relays):
     """Sem retransmissores nem busca de endereços: só o caminho direto, nesta máquina."""
     monkeypatch.setattr(ligacao, "PRESET", iroh.preset_minimal)
     monkeypatch.setattr(ligacao, "DICAS", {})
@@ -35,6 +57,8 @@ def local(monkeypatch):
     monkeypatch.setattr(ligacao, "Ligacao", Ligacao)
     monkeypatch.setattr(ligacao, "ESPERA", 2)
     monkeypatch.setattr(copia, "INTERVALO", 0.3)
+    monkeypatch.setattr(correio, "INTERVALO", 0.4)
+    monkeypatch.setattr(correio, "SERVIDORES", relays[1])
 
 
 class Computador:
@@ -188,6 +212,144 @@ def test_porta_ocupada_e_segundo_servidor(computador):
         ocupa.listen()
         a.ligar()
         assert a.srv.config()["porta"] != antes
+
+
+def guardado(c, n=None):
+    """Espera tudo de c estar nos servidores da rede."""
+    def tudo():
+        x = c.srv.situacao()["correio"] or {}
+        return x.get("ligado") and x["total"] >= (n or len(c.livro._linhas())) and x["guardados"] == x["total"]
+    esperar(tudo)
+
+
+@pytest.fixture
+def sem_direto(monkeypatch):
+    """A ligação direta nunca funciona: sobra a rede."""
+    monkeypatch.setattr(ligacao.Ligacao, "_canal", lambda *a: (_ for _ in ()).throw(OSError("sem caminho")))
+
+
+def test_nunca_ligados_juntos(computador, sem_direto):
+    a = computador()
+    a.livro.criar_socio("Ana", SENHA, True)
+    a.lancar("entrada", entrada())
+    guardado(a)
+    a.desligar()
+    b = computador(a.codigo)
+    assert b.nuvem.sincronizar()["confirmar"][0]["nome"] == "Ana"
+    b.nuvem.sincronizar(confirmar=True)
+    b.livro.criar_socio("Bia", SENHA, True)
+    foto = os.urandom(200_000)
+    b.lancar("compra", compra(nota=b.livro.guardar_foto(foto)))
+    guardado(b)
+    b.desligar()
+    a.ligar()
+    esperar(lambda: "confirmar" in a.nuvem.sincronizar())
+    a.nuvem.sincronizar(confirmar=True)
+    receber(a, b)
+    assert a.livro.foto(L._sha(foto)) == foto and saldo(a.livro) == saldo(b.livro) and a.livro.verificar() == []
+    assert b.srv.url()[6:] in a.srv.config()["pares"]
+
+
+def test_tela_sabe_da_copia_na_rede(computador):
+    a = computador()
+    a.livro.criar_socio("Ana", SENHA, True)
+    a.nuvem.sincronizar()
+    guardado(a)
+    s = Api(a.livro, a.srv).painel()["dados"]["servidor"]
+    assert s["usaCorreio"] and s["correio"]["guardados"] == s["correio"]["total"] == 1
+
+
+def test_perda_dos_dois_computadores(dupla, computador, sem_direto, relays):
+    a, b = dupla
+    fotos = [os.urandom(60_000) for _ in range(2)]
+    a.lancar("entrada", entrada())
+    for f in fotos:
+        a.lancar("compra", compra(nota=a.livro.guardar_foto(f)))
+    guardado(a)
+    antes, codigo, eu = saldo(a.livro), a.codigo, a.livro.eu
+    a.desligar()
+    b.desligar()
+    novo = computador(codigo)
+    assert len(novo.nuvem.sincronizar()["confirmar"]) == 2
+    novo.nuvem.sincronizar(confirmar=True)
+    assert saldo(novo.livro) == antes and all(novo.livro.foto(L._sha(f)) == f for f in fotos)
+    novo.livro.entrar(eu, SENHA)  # a mesma senha volta a valer
+    novo.lancar("compra", compra(valor=100))
+    assert novo.livro.verificar() == []
+
+
+def test_servidor_da_rede_so_ve_dados_cifrados(computador, relays):
+    a = computador()
+    a.livro.criar_socio("Ana", SENHA, True)
+    a.lancar("compra", compra(quem="Fornecedor Secreto"))
+    guardado(a)
+
+    async def tudo():
+        c = nostr_sdk.Client()
+        u = nostr_sdk.RelayUrl.parse(relays[1][0])
+        await c.add_relay(u)
+        await c.try_connect()
+        e = await (await c.relay(u)).fetch_events(nostr_sdk.Filter().kind(correio.TIPO))
+        await c.shutdown()
+        return list(e)
+    eventos = asyncio.run(tudo())
+    assert len(eventos) >= 2
+    chave = bytes.fromhex(N.abrir_codigo(a.codigo)["chave"])
+    for e in eventos:
+        cru = e.as_json()
+        assert "Secreto" not in cru and not any(h in cru for (h, *_) in a.livro._linhas())
+        assert correio.Caixa(chave).abrir(e) and correio.Caixa(b"x" * 32).abrir(e) is None
+
+
+def test_o_que_o_servidor_apaga_e_publicado_de_novo(computador, monkeypatch):
+    a = computador()
+    a.livro.criar_socio("Ana", SENHA, True)
+    a.nuvem.sincronizar()
+    guardado(a)
+    monkeypatch.setattr(correio, "CONFERIR", -10)
+    real, sumiu, mandou = correio.Correio._existem, [], []
+
+    async def existem(self, cliente, s, tabela, nomes):
+        if not sumiu:
+            sumiu.append(nomes)
+            return set()
+        return await real(self, cliente, s, tabela, nomes)
+    mandar = correio.Correio._mandar
+
+    async def mandado(self, *x):
+        mandou.append(x[1])
+        return await mandar(self, *x)
+    async def ler(self, cliente, local):  # o servidor já não devolve o item
+        return True
+    monkeypatch.setattr(correio.Correio, "_ler", ler)
+    monkeypatch.setattr(correio.Correio, "_existem", existem)
+    monkeypatch.setattr(correio.Correio, "_mandar", mandado)
+    esperar(lambda: sumiu and mandou)
+    guardado(a)
+
+
+def test_foto_que_sumiu_nao_trava_a_recuperacao(computador, sem_direto, monkeypatch):
+    a = computador()
+    a.livro.criar_socio("Ana", SENHA, True)
+    foto = os.urandom(50_000)
+    a.lancar("compra", compra(nota=a.livro.guardar_foto(foto)))
+    a.lancar("compra", compra(valor=300))
+    guardado(a)
+    a.desligar()
+    monkeypatch.setattr(correio, "DESISTIR", 2)
+    real = correio.Correio._guardar
+
+    def sem_foto(self, evento, local, s=None):
+        aberto = self.caixa.abrir(evento)
+        if aberto and aberto[0]["t"] == "fotos":
+            return
+        real(self, evento, local, s)
+    monkeypatch.setattr(correio.Correio, "_guardar", sem_foto)
+    novo = computador(a.codigo)
+    novo.nuvem.sincronizar(confirmar=True)
+    assert saldo(novo.livro) == saldo(a.livro) and novo.livro.verificar() == []
+    assert novo.livro.fotos_perdidas() == {L._sha(foto)} and novo.livro.incidentes()
+    assert L.Livro(":memory:").importar(novo.livro.exportar(), True)["novos"] == 2
 
 
 def test_processo_separado_liga_desliga_e_mantem_o_codigo(tmp_path):

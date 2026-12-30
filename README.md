@@ -29,10 +29,24 @@ Cada computador guarda o histórico completo. Com o **envio automático**, cada 
 
 Cada computador tem um banco de dados completo, que já vem dentro do `.exe`, e os dois se copiam. Em **Sócios > Envio automático**, o primeiro sócio clica em **Ligar envio automático** e manda o código. O outro clica em **Tenho um código**. Não há mensalidade nem mudança no roteador.
 
-- **Um dos dois desligado:** o outro continua lançando. A troca acontece quando os dois computadores estiverem ligados e com internet ao mesmo tempo, mesmo com o programa fechado. **Se nunca coincidirem, os registros não se encontram.** Nesse caso, use também a pasta compartilhada, ou alugue um servidor.
-- **Computador perdido:** o outro tem tudo. No computador novo, use o código do outro sócio. Um código antigo não pode ser cancelado: quem ficou com o computador perdido continua recebendo se souber a senha do Windows.
+- **Nunca ligados juntos:** cada registro também vira uma publicação cifrada no [Nostr](https://github.com/nostr-protocol/nips), uma rede social aberta. O outro computador recebe de lá quando for ligado.
+- **Computador perdido:** em um novo, use o código do outro sócio ou o da ficha de recuperação, e entre com a senha de sempre.
+
+### Cópia na rede
+
+A cópia é completa: registros, fotos e relatórios, em até 5 servidores públicos (as fotos e os PDFs, em 3). Ela sobrevive a desinstalar o programa e à perda dos dois computadores.
+
+- **Para recuperar é preciso o código de conexão e a senha.** Salve a ficha de recuperação em Sócios, imprima e guarde fora do computador. Sem o código, ninguém abre a cópia, nem quem fez o programa.
+- **Só a senha não basta, de propósito.** As publicações são visíveis a todos, e uma senha curta poderia ser descoberta por tentativa. O código tem uma chave sorteada de 256 bits.
+- **Quem tiver o código consegue ler os dados**, mesmo sem a senha. A senha é exigida para entrar no programa e lançar.
+- **O que foi publicado não pode ser recolhido.** Se o código vazar, o que já está na rede fica legível para quem o tiver. Os servidores veem o endereço de internet, os horários e o volume.
+- **Os servidores são gratuitos e não garantem guardar para sempre.** O programa confere a cada 15 dias e publica de novo o que sumiu, enquanto houver um computador ligado. Para uma segunda garantia, use também a pasta compartilhada no OneDrive ou no Google Drive.
+- As fotos podem ter dados de outras pessoas. Mesmo cifradas, elas saem do país: avaliem com o advogado (LGPD, arts. 33 a 36). A cópia pode ser desligada em Sócios.
+
+### Outros detalhes
+
 - A troca liga junto com o Windows, em segundo plano, até ser desligada na mesma tela. Desligue antes de apagar ou trocar o `.exe`.
-- **Fora da mesma rede:** a ligação usa o [iroh](https://github.com/n0-computer/iroh). Ele tenta o caminho direto e, se a rede não deixar, passa por retransmissores públicos e gratuitos da n0. Eles veem os endereços de internet e o volume, mas não o conteúdo. São **sem garantia de funcionamento** e indicados pela n0 para uso pequeno, não para produção. Se pararem, os registros ficam guardados e restam a pasta compartilhada, o arquivo ou um servidor alugado.
+- **Fora da mesma rede:** a ligação usa o [iroh](https://github.com/n0-computer/iroh). Ele tenta o caminho direto e, se a rede não deixar, passa por retransmissores públicos e gratuitos da n0. Eles veem os endereços de internet e o volume, mas não o conteúdo. São **sem garantia de funcionamento** e indicados pela n0 para uso pequeno, não para produção. Se pararem, restam a cópia na rede, a pasta compartilhada, o arquivo ou um servidor alugado.
 - Quem não tem o código não chega ao banco de dados.
 
 Sem servidor, a troca é feita por um arquivo `.ajcaixa` ou por uma pasta que os dois compartilham (Google Drive, OneDrive ou rede). Na primeira troca, comparem por telefone o código mostrado na tela.
@@ -53,8 +67,9 @@ Em um computador novo: abra o arquivo mais recente do caixa e entre com a sua se
 | Não declarar uma compra paga em dinheiro vivo ou por outra conta | **Não é detectado** |
 | Alterar o arquivo OFX antes de importar | **Não é detectado.** Baixem o extrato direto do banco, de preferência cada sócio na sua vez |
 | Esquecer a senha | **Não há recuperação** |
+| Perder os dois computadores e o código | **Não há recuperação** |
 
-Os dados ficam em `%LOCALAPPDATA%\CaixaAJ`, sem criptografia: quem usa o mesmo usuário do Windows consegue ler. O código de conexão do servidor fica no mesmo lugar. A pasta compartilhada e os arquivos `.ajcaixa` não são cifrados e podem ser lidos por quem os receber.
+Os dados ficam em `%LOCALAPPDATA%\CaixaAJ`, sem criptografia: quem usa o mesmo usuário do Windows consegue ler. O código de conexão do servidor fica no mesmo lugar. Com o envio automático ligado, os arquivos `.ajcaixa`, inclusive os da pasta compartilhada, saem cifrados com o código. Sem ele, podem ser lidos por quem os receber.
 
 ## Regras legais consideradas
 
@@ -99,6 +114,7 @@ A cada envio ao GitHub, o fluxo em `.github/workflows/exe.yml` testa, gera e tes
 - `app/nuvem.py`: envio automático
 - `app/servidor.py`: servidor dentro do programa
 - `app/ligacao.py`: ligação direta entre os computadores
+- `app/correio.py`: cópia cifrada na rede
 - `app/copia.py`: cópia entre os bancos de dados dos sócios
 - `servidor/`: banco de dados e servidor alugado
 - `app/relatorio.py`: livro-caixa mensal

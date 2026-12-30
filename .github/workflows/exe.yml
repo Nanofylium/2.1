@@ -38,8 +38,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install $(grep '^iroh==' requirements.txt)
+      - run: pip install $(grep -E '^(iroh|nostr-sdk|cryptography)==' requirements.txt) six
       - run: python tests/ligacao_ao_vivo.py
+      - run: python tests/correio_ao_vivo.py
       - name: Rede que bloqueia o caminho direto
         run: |
           sudo iptables -A OUTPUT -p udp ! --dport 53 -j DROP
@@ -94,7 +95,7 @@ jobs:
           $libs = python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])"
           pyinstaller --noconfirm --onefile --windowed --name CaixaAJ --icon app/web/logo.ico `
             --add-data "app/web;app/web" --collect-data rapidocr --collect-submodules rapidocr --copy-metadata rapidocr --collect-submodules pyhanko --collect-data pyhanko `
-            --add-binary "$libs\zxing_cpp.libs\*.dll;zxing_cpp.libs" --collect-all iroh `
+            --add-binary "$libs\zxing_cpp.libs\*.dll;zxing_cpp.libs" --collect-all iroh --collect-all nostr_sdk `
             --add-binary "servidor/pocketbase.exe;servidor" --add-data "servidor/pb_migrations;servidor/pb_migrations" executar.py
           if ($LASTEXITCODE -ne 0) { throw 'A geração falhou.' }
       - name: Testar o .exe

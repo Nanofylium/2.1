@@ -5,6 +5,7 @@ chega dele passa pela mesma conferência de assinaturas de um arquivo recebido.
 """
 import base64
 import gzip
+import hashlib
 import http.client
 import json
 import os
@@ -68,6 +69,22 @@ def abrir_codigo(codigo):
     return {**d, "url": endereco(d["url"])}
 
 
+CIFRADO = b"AJCIFRADO1"
+
+
+def cifrar_pacote(chave, dados):
+    nonce = os.urandom(12)
+    return CIFRADO + nonce + AESGCM(chave).encrypt(nonce, dados, CIFRADO)
+
+
+def decifrar_pacote(chave, dados):
+    n = len(CIFRADO)
+    try:
+        return AESGCM(chave).decrypt(dados[n:n + 12], dados[n + 12:], CIFRADO)
+    except (InvalidTag, ValueError):
+        raise Erro("Este arquivo é de outro caixa, ou o código de conexão não é o dele.") from None
+
+
 class Nuvem:
     def __init__(self, livro, servidor=None):
         self.livro = livro
@@ -95,6 +112,10 @@ class Nuvem:
         with self.trava:
             self.livro._gravar_config("nuvem", "")
             self.token = None
+
+    def chave(self):
+        c = self.codigo()
+        return bytes.fromhex(abrir_codigo(c)["chave"]) if c else None
 
     def neste_computador(self):
         c = self.codigo()
@@ -199,6 +220,10 @@ class Nuvem:
             tenho = {h for (h,) in livro.db.execute("SELECT hash FROM registros")}
             marcados = {h for (h,) in livro.db.execute("SELECT hash FROM na_nuvem")}
         desde = livro._config("nuvem_desde", "")
+        for h in livro.fotos_perdidas():  # pode ter aparecido depois
+            achada = self._foto(conta, chave, h)
+            if achada and hashlib.sha256(achada).hexdigest() == h:
+                livro.guardar_foto(achada)
         novos, vistos, ultimo = [], [], desde
         for i in self._lista(conta, "registros", f"created >= '{desde}'" if desde else ""):
             h = i["hash"]
@@ -213,9 +238,8 @@ class Nuvem:
             for r in novos:
                 nota = anexo(json.loads(r["corpo"])["dados"])
                 if nota and livro.foto(nota) is None and nota not in fotos:
-                    achada = next(self._lista(conta, "fotos", f"hash = '{self._hash(nota)}'"), None)
-                    if achada:
-                        fotos[nota] = base64.b64encode(self._decifrar(chave, nota, achada["dados"])).decode()
+                    achada = self._foto(conta, chave, nota)
+                    fotos[nota] = achada and base64.b64encode(achada).decode()
             resultado = livro.importar_registros([(r["corpo"], r["assinatura"]) for r in novos], fotos, confirmar)
             if "confirmar" in resultado:
                 return resultado
@@ -226,6 +250,10 @@ class Nuvem:
                 margem = datetime.fromisoformat(ultimo.replace("Z", "+00:00")) - timedelta(minutes=1)
                 livro._gravar_config("nuvem_desde", margem.strftime("%Y-%m-%d %H:%M:%S.000Z"))
         return resultado
+
+    def _foto(self, conta, chave, h):
+        i = next(self._lista(conta, "fotos", f"hash = '{self._hash(h)}'"), None)
+        return self._decifrar(chave, h, i["dados"]) if i else None
 
     @staticmethod
     def _hash(h):
@@ -243,7 +271,7 @@ class Nuvem:
         faltam.sort(key=lambda x: (x[0]["em"], x[0]["corrente"], x[0]["n"]))
         for r, h, corpo, ass in faltam:
             nota = anexo(r["dados"])
-            if nota:
+            if nota and nota not in livro.fotos_perdidas():
                 self._gravar(conta, "fotos", nota, self._cifrar(chave, nota, livro.foto(nota)))
             self._gravar(conta, "registros", h, self._cifrar(chave, h, json.dumps({"corpo": corpo, "assinatura": ass}).encode()))
             with livro.trava:

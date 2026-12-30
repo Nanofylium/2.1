@@ -12,7 +12,7 @@ import time
 from datetime import date, datetime
 
 from . import VERSAO, analista, blockchain, certificado, conferencia, documentos, extrato, leitor, relatorio
-from .nuvem import Nuvem, abrir_codigo, novo_codigo
+from .nuvem import CIFRADO, Nuvem, abrir_codigo, cifrar_pacote, decifrar_pacote, novo_codigo
 from .servidor import Servidor
 from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
 
@@ -118,7 +118,7 @@ class Api:
             "extratos": [{k: e[k] for k in ("banco", "conta", "inicio", "fim", "socio", "em")} for e in extratos], "falhas": self._livro.verificar(),
             "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""), "nuvem": bool(self._nuvem.codigo()),
             "servidor": self._servidor.situacao() if self._nuvem.neste_computador() else None,
-            "razao": self._livro._config("razao", ""), "cnpj": documentos.formatar(self._livro._config("cnpj", "")),
+            "ficha": bool(self._livro._config("ficha", "")), "razao": self._livro._config("razao", ""), "cnpj": documentos.formatar(self._livro._config("cnpj", "")),
         }
 
     @ponte
@@ -217,7 +217,7 @@ class Api:
         try:
             self._abrir_servidor()
             if not self._servidor.esperar_par():
-                raise Erro("Não alcancei o computador do outro sócio. Nesta primeira vez, os dois precisam estar ligados e com internet. Tente de novo.")
+                raise Erro("Ainda não achei os registros do outro sócio. Confira a internet e peça para ele deixar o computador ligado por alguns minutos. Depois tente de novo.")
             self._nuvem.conectar(meu)
         except Exception:
             self._servidor.desligar()
@@ -236,6 +236,11 @@ class Api:
         except Exception:
             self._servidor.desligar()
             raise
+
+    @ponte
+    def usar_correio(self, ligado):
+        self._logado()
+        self._servidor.usa_correio(ligado is True)
 
     @ponte
     def servidor_situacao(self):
@@ -257,6 +262,25 @@ class Api:
     def nuvem_codigo(self):
         self._logado()
         return self._nuvem.codigo()
+
+    @ponte
+    def salvar_ficha(self):
+        """PDF com o código de conexão, para guardar fora do computador."""
+        self._logado()
+        import webview
+        codigo = self._nuvem.codigo()
+        if not codigo:
+            raise Erro("Ligue o envio automático primeiro.")
+        dados = relatorio.ficha(self._livro._config("razao", "") or "AJ Serviços de Construção", codigo, [s["nome"] for s in self._livro.socios().values()])
+        c = self._dialogo(webview.FileDialog.SAVE, save_filename="ficha-de-recuperacao.pdf")
+        if not c:
+            return False
+        try:
+            gravar_arquivo(c if c.lower().endswith(".pdf") else c + ".pdf", dados)
+        except OSError:
+            raise Erro("Não consegui salvar. Feche o arquivo se ele estiver aberto.") from None
+        self._livro._gravar_config("ficha", date.today().isoformat())
+        return True
 
     @ponte
     def nuvem_sair(self):
@@ -344,7 +368,10 @@ class Api:
         r = next((r for r in self._livro.do_tipo("relatorio") if r["hash"] == ref), None)
         if not r:
             raise Erro("Relatório não encontrado.")
-        return r, self._livro.foto(r["arquivo"])
+        pdf = self._livro.foto(r["arquivo"])
+        if pdf is None:
+            raise Erro("O PDF deste relatório não foi recuperado. Gere e envie o mês de novo.")
+        return r, pdf
 
     def _carimbos(self):
         """O melhor registro em blockchain de cada relatório: com bloco, se houver."""
@@ -365,12 +392,12 @@ class Api:
                 selos[r["mes"]] = self._contas(r["mes"])["selo"]
             if r["hash"] not in self._nos_pdfs:
                 try:
-                    self._nos_pdfs[r["hash"]] = [] if r["origem"] == "programa" else certificado.assinaturas(self._livro.foto(r["arquivo"]))
+                    self._nos_pdfs[r["hash"]] = [] if r["origem"] == "programa" else certificado.assinaturas(self._relatorio(r["hash"])[1])
                 except Erro as e:
                     self._nos_pdfs[r["hash"]] = [{"nome": str(e), "icp": False, "integra": False, "quando": ""}]
             if r["hash"] not in self._copias:
                 base = por_hash.get(r["base"])
-                self._copias[r["hash"]] = not base or self._livro.foto(r["arquivo"]).startswith(self._livro.foto(base["arquivo"]))
+                self._copias[r["hash"]] = not base or (self._livro.foto(r["arquivo"]) or b"").startswith(self._livro.foto(base["arquivo"]) or b"")
             c = carimbos.get(r["hash"])
             saida.append({**{k: r[k] for k in ("hash", "mes", "origem", "socio", "em", "arquivo")}, "meu": r["socio_id"] == self._livro.eu, "atual": r["selo"] == selos[r["mes"]],
                           "aberto": [{"socio": a["socio"], "em": a["em"]} for a in aberturas if a["ref"] == r["hash"]], "assinado": self._nos_pdfs[r["hash"]], "copia": self._copias[r["hash"]],
@@ -528,6 +555,17 @@ class Api:
         self._livro._gravar_config("cnpj", cnpj)
 
     # ---------- troca com o outro sócio ----------
+    def _exportar(self):
+        """Com o envio automático ligado, o arquivo sai cifrado com o código de conexão."""
+        dados, chave = self._livro.exportar(), self._nuvem.chave()
+        return cifrar_pacote(chave, dados) if chave else dados
+
+    def _abrir_arquivo(self, dados, codigo=""):
+        if not dados.startswith(CIFRADO):
+            return dados
+        chave = bytes.fromhex(abrir_codigo(codigo)["chave"]) if codigo else self._nuvem.chave()
+        return chave and decifrar_pacote(chave, dados)
+
     def _dialogo(self, tipo, **k):
         r = self._janela.create_file_dialog(tipo, **k)
         return (r if isinstance(r, str) else r[0]) if r else None
@@ -536,7 +574,7 @@ class Api:
     def exportar(self):
         self._logado()
         import webview
-        dados = self._livro.exportar()
+        dados = self._exportar()
         c = self._dialogo(webview.FileDialog.SAVE, save_filename="caixa-aj" + EXT)
         if not c:
             return False
@@ -549,8 +587,21 @@ class Api:
         c = self._dialogo(webview.FileDialog.OPEN, file_types=(f"Caixa AJ (*{EXT})",))
         if not c:
             return None
-        self._pendente = ler_pacote(c)
+        bruto = ler_pacote(c)
+        self._pendente = self._abrir_arquivo(bruto)
+        if self._pendente is None:
+            self._pendente = bruto
+            return {"precisaCodigo": True}
         return self._livro.importar(self._pendente)
+
+    @ponte
+    def importar_com_codigo(self, codigo):
+        if self._pendente is None:
+            raise Erro("Escolha o arquivo de novo.")
+        aberto = self._abrir_arquivo(self._pendente, codigo)
+        r = self._livro.importar(aberto)
+        self._pendente = aberto
+        return r
 
     @ponte
     def confirmar_importacao(self):
@@ -581,7 +632,9 @@ class Api:
         novos, erros = 0, []
         for c in sorted(glob.glob(os.path.join(glob.escape(pasta), "*" + EXT))):
             try:
-                bruto = ler_pacote(c)
+                bruto = self._abrir_arquivo(ler_pacote(c))
+                if bruto is None:
+                    raise Erro("está cifrado. Ligue o envio automático com o código de conexão.")
                 r = self._livro.importar(bruto)
                 if "confirmar" in r:
                     self._pendente = bruto
@@ -590,7 +643,7 @@ class Api:
             except (Erro, OSError) as e:
                 erros.append(f"{os.path.basename(c)}: {e if isinstance(e, Erro) else 'não consegui ler o arquivo.'}")
         try:
-            gravar_arquivo(meu, self._livro.exportar())
+            gravar_arquivo(meu, self._exportar())
         except OSError:
             raise Erro("Não consegui gravar na pasta compartilhada.") from None
         return {"novos": novos, "erros": erros}
@@ -672,7 +725,7 @@ def autoteste(saida):
                 n.sincronizar()
                 meu = dois.criar(codigo)
                 assert dois.ligar(120)
-                res["ligacao"] = dois.esperar_par(60)  # depende de sites de fora, então só fica anotado
+                res["ligacao"], res["correio"] = dois.esperar_par(60), dois.situacao()["correio"]  # depende de sites de fora, então só fica anotado
                 if res["ligacao"]:
                     outro = Nuvem(Livro(os.path.join(t, "b.db")), dois)
                     outro.conectar(meu)

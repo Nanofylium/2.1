@@ -283,3 +283,23 @@ def test_interpreta_nota():
 def test_recusa_foto_invalida():
     with pytest.raises(L.Erro):
         leitor.preparar_foto(b"nada")
+
+
+def test_arquivo_cifrado_com_o_codigo(tmp_path):
+    from app import nuvem as N
+    from app.main import Api
+    a, b = Api(L.Livro(str(tmp_path / "a.db"))), Api(L.Livro(str(tmp_path / "b.db")))
+    a._livro.criar_socio("Ana", SENHA, True)
+    assert not a._exportar().startswith(N.CIFRADO)
+    codigo = N.novo_codigo("https://exemplo.com", "x@x.com", "senha")
+    a._livro._gravar_config("nuvem", codigo)
+    bruto = a._exportar()
+    assert bruto.startswith(N.CIFRADO) and b._abrir_arquivo(bruto) is None
+    assert b._livro.importar(b._abrir_arquivo(bruto, codigo))["confirmar"][0]["nome"] == "Ana"
+    with pytest.raises(L.Erro, match="outro caixa"):
+        b._abrir_arquivo(bruto, N.novo_codigo("https://exemplo.com", "x@x.com", "senha"))
+
+
+def test_ficha_de_recuperacao():
+    from app import nuvem as N, relatorio
+    assert relatorio.ficha("AJ & Cia", N.novo_codigo("p2p://" + "a" * 64, "caixa@aj.local", "s" * 43), ["Ana", "Bia"]).startswith(b"%PDF")
