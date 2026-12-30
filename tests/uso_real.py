@@ -34,8 +34,11 @@ class Computador:
 
     # ---------- Windows ----------
     def abrir(self):
-        env = {**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9222"}
-        self.processo = subprocess.Popen([self.exe], env=env)
+        # O .exe é o mesmo que os sócios baixam. Quem abre a porta de controle é uma regra do Windows para o navegador embutido.
+        for raiz in ("HKLM", "HKCU"):
+            subprocess.run(["reg", "add", raiz + r"\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments", "/v", "*",
+                            "/d", "--remote-debugging-port=9222 --remote-allow-origins=*", "/f"], capture_output=True, check=True)
+        self.processo = subprocess.Popen([self.exe])
         inicio = time.monotonic()
         while True:
             try:
@@ -43,7 +46,7 @@ class Computador:
                 self.g = next(p for p in self.navegador.contexts[0].pages if "index.html" in p.url)
                 break
             except Exception:
-                if time.monotonic() - inicio > 120:
+                if time.monotonic() - inicio > 60:
                     self.tela_inteira("nao-abriu")
                     print(subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ? {$_.Name -match 'webview|Caixa|pocket'} | % {$_.Name + ' ' + $_.CommandLine}"], capture_output=True, text=True, errors="replace").stdout[:6000])
                     raise
