@@ -146,7 +146,7 @@ class Correio(threading.Thread):
         await self._vigiar(cliente)
         if not self._anunciado:
             e = self.caixa.fechar("registros", self.caixa.nome("aparelho", self.eu), {"t": "aparelho", "de": self.eu})
-            self._anunciado = any(await asyncio.gather(*(self._mandar(cliente, s, [e]) for s in self.servidores if self._acordado(s))))
+            self._anunciado = any(await asyncio.gather(*(self._mandar(cliente, s, "registros", [e]) for s in self.servidores if self._acordado(s))))
 
     # ---------- publicar ----------
     def _marcar(self, tabela, h, s, partes):
@@ -196,7 +196,7 @@ class Correio(threading.Thread):
                     falta.remove(s)
         if falta:
             eventos = [self.caixa.fechar(tabela, nome, {"t": tabela, "h": h, "p": p, "n": len(partes)}, d) for p, (nome, d) in enumerate(zip(nomes, partes))]
-        for s, foi in zip(falta, await asyncio.gather(*(self._mandar(cliente, s, eventos) for s in falta))):
+        for s, foi in zip(falta, await asyncio.gather(*(self._mandar(cliente, s, tabela, eventos) for s in falta))):
             if foi:
                 self._marcar(tabela, h, s, len(partes))
                 tem.add(s)
@@ -233,14 +233,15 @@ class Correio(threading.Thread):
         self._descanso[s] = (time.monotonic() + espera, espera)
         logging.warning("%s recusou: %s", s, porque)
 
-    async def _mandar(self, cliente, s, eventos):
+    async def _mandar(self, cliente, s, tabela, eventos):
         url = ns.RelayUrl.parse(s)
         try:
             for e in eventos:
                 if self.parar.is_set():
                     return False
                 r = await cliente.send_event(e, target=ns.SendEventTarget.to([url]))
-                if not r.success:
+                # o servidor recusa se o outro computador publicou o mesmo item um instante depois: já está lá
+                if not r.success and not await self._existem(cliente, s, tabela, [self.caixa.nome_do(e)]):
                     self._cansou(s, list(r.failed.values()))
                     return False
             self._descanso.pop(s, None)

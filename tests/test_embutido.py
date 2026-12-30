@@ -259,6 +259,26 @@ def test_tela_sabe_da_copia_na_rede(computador):
     assert s["usaCorreio"] and s["correio"]["guardados"] == s["correio"]["total"] == 1
 
 
+def test_os_dois_publicam_o_mesmo_item(relays):
+    async def tudo():
+        c = nostr_sdk.Client()
+        u = nostr_sdk.RelayUrl.parse(relays[1][0])
+        await c.add_relay(u)
+        await c.try_connect()
+        x = correio.Correio.__new__(correio.Correio)
+        x.caixa, x.parar, x._descanso = correio.Caixa(b"1" * 32), threading.Event(), {}
+        velho = x.caixa.fechar("registros", "item", {"t": "registros"})
+        await asyncio.sleep(1.1)
+        novo = x.caixa.fechar("registros", "item", {"t": "registros"})
+        assert await x._mandar(c, relays[1][0], "registros", [novo])
+        r = await c.send_event(velho, target=nostr_sdk.SendEventTarget.to([u]))
+        assert not r.success, r
+        print(list(r.failed.values()))
+        assert await x._mandar(c, relays[1][0], "registros", [velho]) and x._acordado(relays[1][0])
+        await c.shutdown()
+    asyncio.run(tudo())
+
+
 def test_perda_dos_dois_computadores(dupla, computador, sem_direto, relays):
     a, b = dupla
     fotos = [os.urandom(60_000) for _ in range(2)]
