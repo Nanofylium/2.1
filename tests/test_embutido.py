@@ -257,6 +257,9 @@ def test_tela_sabe_da_copia_na_rede(computador):
     guardado(a)
     s = Api(a.livro, a.srv).painel()["dados"]["servidor"]
     assert s["usaCorreio"] and s["correio"]["guardados"] == s["correio"]["total"] == 1
+    a.livro.registrar("entrada", entrada())  # o correio ainda não viu
+    s = Api(a.livro, a.srv).painel()["dados"]["servidor"]["correio"]
+    assert s["guardados"] < s["total"] == 2
 
 
 def test_os_dois_publicam_o_mesmo_item(relays):

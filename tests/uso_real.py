@@ -225,7 +225,7 @@ class Computador:
             self.livre()
             t = self.texto("#n-copia")
             if t.startswith("Todos os"):
-                return t
+                return f"{t} Levou {espera - (fim - time.monotonic()):.0f} s."
             assert time.monotonic() < fim, t
             time.sleep(3)
 

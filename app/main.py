@@ -117,7 +117,7 @@ class Api:
             "alertas": conferencia.alertas(l, banco), "banco": banco, "analise": analista.analisar(l),
             "extratos": [{k: e[k] for k in ("banco", "conta", "inicio", "fim", "socio", "em")} for e in extratos], "falhas": self._livro.verificar(),
             "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""), "nuvem": bool(self._nuvem.codigo()),
-            "servidor": self._servidor.situacao() if self._nuvem.neste_computador() else None,
+            "servidor": self._situacao(),
             "ficha": bool(self._livro._config("ficha", "")), "razao": self._livro.dados_empresa()["razao"], "cnpj": documentos.formatar(self._livro.dados_empresa()["cnpj"]),
         }
 
@@ -242,10 +242,19 @@ class Api:
         self._logado()
         self._servidor.usa_correio(ligado is True)
 
+    def _situacao(self):
+        """Conta também o que acabou de ser lançado e o correio ainda não viu, para a tela não dizer cedo demais que está tudo guardado."""
+        if not self._nuvem.neste_computador():
+            return None
+        s = self._servidor.situacao()
+        if s["correio"]:
+            s["correio"] = {**s["correio"], "total": max(s["correio"]["total"], len(self._livro._linhas()))}
+        return s
+
     @ponte
     def servidor_situacao(self):
         self._logado()
-        return self._servidor.situacao() if self._nuvem.neste_computador() else None
+        return self._situacao()
 
     def _abrir_servidor(self):
         if not self._servidor.ligar():
