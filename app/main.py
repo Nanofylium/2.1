@@ -11,11 +11,11 @@ import threading
 import time
 from datetime import date, datetime
 
-from . import analista, blockchain, certificado, conferencia, documentos, extrato, leitor, relatorio
+from . import VERSAO, analista, blockchain, certificado, conferencia, documentos, extrato, leitor, relatorio
 from .nuvem import Nuvem, novo_codigo
+from .servidor import Servidor
 from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
 
-VERSAO = "0.6.0"
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 EXT = ".ajcaixa"
 
@@ -65,9 +65,10 @@ def ponte(f):
 
 
 class Api:
-    def __init__(self, livro):
+    def __init__(self, livro, servidor=None):
         self._livro = livro
-        self._nuvem = Nuvem(livro)
+        self._servidor = servidor
+        self._nuvem = Nuvem(livro, servidor)
         self._janela = None
         self._leituras = {}
         self._pendente = None
@@ -116,6 +117,7 @@ class Api:
             "alertas": conferencia.alertas(l, banco), "banco": banco, "analise": analista.analisar(l),
             "extratos": [{k: e[k] for k in ("banco", "conta", "inicio", "fim", "socio", "em")} for e in extratos], "falhas": self._livro.verificar(),
             "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""), "nuvem": bool(self._nuvem.codigo()),
+            "direta": self._nuvem.direta(), "servidor": self._servidor.situacao() if self._nuvem.neste_computador() else None,
             "razao": self._livro._config("razao", ""), "cnpj": documentos.formatar(self._livro._config("cnpj", "")),
         }
 
@@ -209,6 +211,33 @@ class Api:
         self._nuvem.conectar("".join(str(codigo).split()))
 
     @ponte
+    def servidor_ligar(self):
+        """Este computador passa a guardar o banco de dados dos dois sócios."""
+        self._logado()
+        if self._nuvem.codigo():
+            raise Erro("O envio automático já está ligado. Desligue antes de trocar de servidor.")
+        codigo = self._servidor.criar()
+        try:
+            if not self._servidor.ligar():
+                raise Erro("O servidor não abriu. Veja se o antivírus bloqueou o programa e tente de novo.")
+            self._nuvem.conectar(codigo)
+        except Exception:
+            self._servidor.desligar()
+            raise
+
+    @ponte
+    def servidor_situacao(self):
+        self._logado()
+        return self._servidor.situacao() if self._nuvem.neste_computador() else None
+
+    def _religar(self):
+        try:
+            if self._nuvem.neste_computador() and self._servidor.ativo():
+                self._servidor.ligar()
+        except Exception:
+            logging.exception("falha ao religar o servidor")
+
+    @ponte
     def nuvem_codigo(self):
         self._logado()
         return self._nuvem.codigo()
@@ -216,6 +245,8 @@ class Api:
     @ponte
     def nuvem_sair(self):
         self._logado()
+        if self._nuvem.neste_computador():
+            self._servidor.desligar()
         self._nuvem.desconectar()
 
     @ponte
@@ -615,6 +646,34 @@ def autoteste(saida):
             r = api.enviar_relatorio("2026-01")
             assert r["ok"] and len(api.relatorios()["dados"]["lista"]) == 1, r
             analise = api.painel()["dados"]["analise"]
+            # O servidor de dentro do programa, em um processo à parte, com o outro sócio pela ligação direta
+            srv = Servidor(os.path.join(t, "servidor"), VERSAO)
+            codigo = srv.criar()
+            try:
+                assert srv.ligar(120), "o servidor de dentro do programa não abriu"
+                n = Nuvem(api._livro, srv)
+                n.conectar(codigo)
+                n.sincronizar()
+                assert n.neste_computador()
+                outro = Nuvem(Livro(os.path.join(t, "b.db")))
+                for _ in range(6):  # depende de sites de fora, então só fica anotado
+                    try:
+                        outro.conectar(codigo)
+                        res["ligacao"] = outro.sincronizar()["confirmar"][0]["nome"]
+                        break
+                    except Erro as e:
+                        res["ligacao"] = str(e)
+                        time.sleep(5)
+                outro.desconectar()
+                outro.livro.db.close()
+            finally:
+                srv.desligar()
+                try:
+                    with open(os.path.join(srv.pasta, "erros.log"), encoding="utf-8") as f:
+                        res["erros_servidor"] = f.read()[-2000:]
+                except OSError:
+                    pass
+            assert not srv.rodando()
             api.sair()
             j = webview.create_window("autoteste", os.path.join(WEB, "index.html"), js_api=api, hidden=True)
             api._janela = j
@@ -653,7 +712,8 @@ def principal():
     dados = pasta_dados()
     os.makedirs(dados, exist_ok=True)
     logging.basicConfig(filename=os.path.join(dados, "erros.log"), level=logging.ERROR, encoding="utf-8")
-    api = Api(Livro(os.path.join(dados, "caixa.db")))
+    api = Api(Livro(os.path.join(dados, "caixa.db")), Servidor(os.path.join(dados, "servidor"), VERSAO))
+    threading.Thread(target=api._religar, daemon=True).start()
     api._janela = webview.create_window("Caixa AJ", os.path.join(WEB, "index.html"), js_api=api,
                                         width=1200, height=820, min_size=(420, 600), background_color="#111111")
     webview.start()

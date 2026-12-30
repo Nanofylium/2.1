@@ -29,6 +29,14 @@ migrate((app) => {
   conta.set("password", senha)
   conta.set("verified", true)
   app.save(conta)
+
+  // Dentro do CaixaAJ ninguém usa a página de administração. Sem administrador, o PocketBase abriria o navegador.
+  if ($os.getenv("CAIXA_LOCAL")) {
+    const admin = new Record(app.findCollectionByNameOrId("_superusers"))
+    admin.set("email", "ninguem@aj.local")
+    admin.set("password", $security.randomString(60))
+    app.save(admin)
+  }
 }, (app) => {
   throw new Error("Esta migração não pode ser desfeita, para não apagar o histórico.")
 })

@@ -178,7 +178,7 @@ async function pinta() {
   $('h-s').innerHTML = '<option value="">Os dois</option>' + socios.map(s => `<option value="${esc(s.id)}">${esc(s.nome)}</option>`).join('');
   $('h-s').value = sel;
   $('s-lista').innerHTML = socios.map(s => `<div class="row"><b>${esc(s.nome)}${s.id === i.eu ? ' (você)' : ''}</b><span class="lista-codigo">${esc(s.codigo)}</span></div>`).join('') +
-    (socios.length < 2 ? '<p class="soft" style="margin-top:14px">Falta o segundo sócio. Envie o arquivo do caixa para ele, peça que crie o acesso dele e abra aqui o arquivo que ele devolver.</p>' : '');
+    (socios.length < 2 ? P.nuvem ? '<p class="soft" style="margin-top:14px">Falta o segundo sócio. Copie o código abaixo, mande para ele e peça que clique em "Usar código de conexão".</p>' : '<p class="soft" style="margin-top:14px">Falta o segundo sócio. Envie o arquivo do caixa para ele, peça que crie o acesso dele e abra aqui o arquivo que ele devolver.</p>' : '');
   $('s-pasta').textContent = P.pasta ? `Em uso: ${P.pasta}` : 'Se vocês usam a mesma pasta do Google Drive, OneDrive ou rede, escolha-a aqui. O programa troca os lançamentos ao entrar e a cada registro.';
   $('b-sinc').hidden = !P.pasta;
   $('n-ligado').hidden = !P.nuvem;
@@ -339,7 +339,10 @@ function banco() {
 }
 async function enviar(entrando) {
   const falha = x => toast((entrando ? '' : 'Registrado aqui, mas não enviado: ') + x.message);
-  if (P.nuvem) await nuvem().catch(falha);
+  if (P.nuvem) {
+    const envio = nuvem().catch(falha);
+    if (!P.direta || P.servidor) await envio;  // o computador do outro sócio pode demorar a responder, e a tela não espera
+  }
   if (P?.pasta) await sincronizar().catch(falha);
 }
 $('b-ofx').addEventListener('click', () => agir(async () => {
@@ -484,7 +487,7 @@ async function relatorios() {
   const r = await api('relatorios');
   if (!P) return;
   $('z-bc').checked = r.blockchain;
-  $('z-canal').textContent = P.nuvem ? 'Chega ao outro sócio pelo servidor, cifrado.' : P.pasta ? 'Vai pela pasta compartilhada de vocês. Quem tem acesso à pasta consegue ler.' : 'O envio sozinho precisa do servidor ou da pasta compartilhada. Ligue em Sócios. Sem isso, o relatório vai no arquivo do caixa.';
+  $('z-canal').textContent = P.nuvem ? 'Chega ao outro sócio cifrado, pelo envio automático.' : P.pasta ? 'Vai pela pasta compartilhada de vocês. Quem tem acesso à pasta consegue ler.' : 'O envio sozinho precisa do servidor ou da pasta compartilhada. Ligue em Sócios. Sem isso, o relatório vai no arquivo do caixa.';
   $('z-lista').innerHTML = r.lista.map(x => `<div class="rel"><b>${nomeMes(x.mes)}, ${FEITO[x.origem].toLowerCase()}</b><p>${x.meu ? 'Enviado por você' : 'Recebido de ' + esc(x.socio)} em ${quando(x.em)}.${x.atual ? '' : ' <b class="nivel atencao">O mês mudou depois deste relatório.</b>'}</p>` +
     (x.copia ? '' : '<p class="nivel atencao">Este arquivo não é uma cópia exata do relatório original. Confira os valores.</p>') +
     x.assinado.map(a => `<p>${a.integra ? 'Assinatura' : 'Assinatura inválida'}: ${esc(a.nome)}${a.quando ? ', em ' + quando(a.quando) : ''}.${a.integra && a.icp ? ' O certificado informa ICP-Brasil.' : ''}</p>`).join('') +
@@ -587,8 +590,11 @@ $('dl-x').addEventListener('click', () => $('dl').close());
 /* ---------- envio automático ---------- */
 let ultimoEnvio = null, falhaNuvem = '';
 function estadoNuvem() {
-  $('n-estado').textContent = !P.nuvem ? 'Com um servidor, cada registro chega sozinho ao outro sócio. O servidor guarda tudo cifrado e não consegue ler os valores.'
-    : falhaNuvem || (ultimoEnvio ? `Ligado. Última troca às ${ultimoEnvio.toLocaleTimeString('pt-BR')}.` : 'Ligado.');
+  const s = P.servidor, troca = ultimoEnvio ? ` Última troca às ${ultimoEnvio.toLocaleTimeString('pt-BR')}.` : '';
+  $('n-estado').textContent = !P.nuvem ? 'Cada registro chega sozinho ao outro sócio, cifrado. O servidor pode ser o computador de um de vocês, sem mensalidade.'
+    : s ? (!s.ligado ? 'O servidor deste computador está abrindo ou parado.' : s.internet ? 'Este computador é o servidor e está pronto para receber o outro sócio.' : 'Este computador é o servidor, mas ainda não alcançou a internet.')
+      + ' Ele continua ligado com o programa fechado e abre junto com o Windows. Se o computador desligar ou dormir, os registros esperam e vão depois.' + troca
+    : falhaNuvem || (P.direta ? 'Ligado direto ao computador do outro sócio.' : 'Ligado.') + troca;
 }
 const NOMES = {entrada: 'registrou uma entrada de', compra: 'declarou uma compra de', correcao: 'corrigiu um lançamento para'};
 function novidade(l) {
@@ -600,6 +606,7 @@ function novidade(l) {
 async function nuvem(confirmar) {
   try {
     const r = await api('nuvem_sincronizar', !!confirmar);
+    if (P?.servidor) P.servidor = await api('servidor_situacao');
     falhaNuvem = '';
     ultimoEnvio = new Date();
     if (r.confirmar) {
@@ -635,6 +642,12 @@ $('fn').addEventListener('submit', e => {
     toast('Envio automático ligado. Agora mande o código ao outro sócio.');
   }, 'n-err');
 });
+$('n-aqui').addEventListener('click', () => agir(async () => {
+  $('n-estado').textContent = 'Abrindo o servidor. Pode levar até um minuto.';
+  try { await api('servidor_ligar'); await pinta(); } finally { estadoNuvem(); }
+  await nuvem();
+  toast('Servidor ligado neste computador. Agora mande o código ao outro sócio.');
+}, 'n-aqui-err'));
 $('n-copiar').addEventListener('click', () => agir(async () => {
   const c = await api('nuvem_codigo');
   try { await navigator.clipboard.writeText(c); }

@@ -2,6 +2,8 @@
 
 É um [PocketBase](https://github.com/pocketbase/pocketbase) (MIT) com duas tabelas que só aceitam registros novos. Ele guarda tudo **cifrado**: a chave fica só nos computadores dos sócios, então a hospedagem não lê valores, nomes nem notas.
 
+**Esta pasta só é necessária para alugar um servidor.** O `.exe` já traz o servidor: em Sócios, "Usar este computador como servidor".
+
 ## Colocar no ar no Railway
 
 1. Crie a conta em [railway.com](https://railway.com) e assine o plano Hobby. No teste grátis, os dados são apagados quando ele acaba.

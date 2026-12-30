@@ -63,6 +63,7 @@ dialog::backdrop{background:#000b}dialog form{grid-template-columns:1fr;margin-t
 .porta .faixa img{width:min(260px,60%)}
 .porta .miolo{padding:clamp(24px,6vw,80px);align-self:center;max-width:620px;width:100%}
 .porta form{grid-template-columns:minmax(0,1fr)}
+details{margin-top:22px}summary{cursor:pointer;color:var(--soft);padding:10px 0}details[open] summary{margin-bottom:8px}
 .sep{border-top:1px solid var(--line);margin-top:30px;padding-top:22px}
 .lista-codigo{font:800 26px "Barlow Condensed",sans-serif;letter-spacing:.04em}
 .row .acoes{display:flex;gap:8px;justify-content:flex-end}.row .acoes button{min-height:38px;padding:5px 14px;font-size:17px}
