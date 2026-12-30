@@ -7,7 +7,6 @@ import base64
 import gzip
 import http.client
 import json
-import logging
 import os
 import re
 import threading
@@ -51,8 +50,8 @@ def endereco(url):
     return f"{u.scheme}://{u.netloc}"
 
 
-def novo_codigo(url, email, senha):
-    dados = {"url": endereco(url), "email": str(email).strip(), "senha": str(senha), "chave": os.urandom(32).hex()}
+def novo_codigo(url, email, senha, chave=None):
+    dados = {"url": endereco(url), "email": str(email).strip(), "senha": str(senha), "chave": chave or os.urandom(32).hex()}
     return PREFIXO + base64.urlsafe_b64encode(json.dumps(dados).encode()).decode()
 
 
@@ -73,8 +72,6 @@ class Nuvem:
     def __init__(self, livro, servidor=None):
         self.livro = livro
         self.servidor = servidor
-        self._ponte = None
-        self._abrindo = threading.Lock()
         self.direto = urllib.request.build_opener(_SemDesvio, urllib.request.ProxyHandler({}))
         self.trava = threading.Lock()
         self.token = None
@@ -98,48 +95,28 @@ class Nuvem:
         with self.trava:
             self.livro._gravar_config("nuvem", "")
             self.token = None
-        with self._abrindo:
-            if self._ponte:
-                self._ponte.fechar()
-                self._ponte = None
 
     def neste_computador(self):
         c = self.codigo()
         return bool(c and self.servidor and abrir_codigo(c)["url"] == self.servidor.url())
 
-    def direta(self):
-        c = self.codigo()
-        return bool(c) and abrir_codigo(c)["url"].startswith("p2p://")
-
     def _base(self, conta):
-        """Endereço para os pedidos: o servidor daqui, a ligação com o outro sócio ou o servidor alugado."""
+        """Endereço para os pedidos: o banco deste computador ou o servidor alugado."""
         if not conta["url"].startswith("p2p://"):
             return conta["url"], self.abridor
         if self.servidor and conta["url"] == self.servidor.url():
             return self.servidor.endereco(), self.direto
-        from .ligacao import Ponte
-        destino = conta["url"][6:]
-        with self._abrindo:
-            if self._ponte and self._ponte.destino != destino:
-                self._ponte.fechar()
-                self._ponte = None
-            if not self._ponte:
-                self._ponte = Ponte(destino, conta["senha"])
-            return f"http://127.0.0.1:{self._ponte.porta}", self.direto
+        raise SemConexao("O envio automático deste computador precisa ser ligado de novo. Use o código do outro sócio.")
 
     def _http(self, conta, metodo, caminho, corpo=None):
         cab = {"Content-Type": "application/json"}
         if self.token:
             cab["Authorization"] = self.token
-        try:
-            base, abridor = self._base(conta)
-        except Exception:
-            logging.exception("a ligação direta não abriu")
-            raise SemConexao("Sem conexão com o computador do outro sócio. O envio será feito depois.") from None
+        base, abridor = self._base(conta)
         r = urllib.request.Request(base + caminho, method=metodo, headers=cab,
                                    data=None if corpo is None else json.dumps(corpo).encode())
         try:
-            with abridor.open(r, timeout=40) as resp:
+            with abridor.open(r, timeout=30) as resp:
                 bruto = resp.read(RESPOSTA_MAXIMA + 1)
             if len(bruto) > RESPOSTA_MAXIMA:
                 raise Erro("O servidor enviou uma resposta grande demais.")
@@ -148,7 +125,7 @@ class Nuvem:
             raise _Recusado(e.code) from None
         except (OSError, ValueError, http.client.HTTPException):
             if conta["url"].startswith("p2p://"):
-                raise SemConexao("Sem conexão com o computador que serve de servidor. Ele pode estar desligado. O envio será feito depois.") from None
+                raise SemConexao("Sem conexão com o banco de dados deste computador. Ele pode estar abrindo. O envio será feito depois.") from None
             raise SemConexao("Sem conexão com o servidor. O envio será feito depois.") from None
 
     def _entrar(self, conta):

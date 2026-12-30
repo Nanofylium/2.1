@@ -35,8 +35,8 @@ async def _copiar(ler, escrever, fim):
     await fim()
 
 
-async def _juntar(leitor, escritor, canal):
-    """Leva os bytes nos dois sentidos até a resposta acabar."""
+def _juntar(leitor, escritor, canal):
+    """As duas cópias: do programa local para o canal e do canal para o programa local."""
     envia, recebe = canal.send(), canal.recv()
 
     async def gravar(dados):
@@ -48,10 +48,20 @@ async def _juntar(leitor, escritor, canal):
     return _copiar(leitor.read, envia.write_all, envia.finish), _copiar(recebe.read, gravar, nada)
 
 
-class _Rede:
-    def __init__(self, segredo=None):
+async def _ate_o_fim(resposta, pedido):
+    pedido = asyncio.create_task(pedido)
+    try:
+        await resposta
+    finally:
+        pedido.cancel()
+        await asyncio.gather(pedido, return_exceptions=True)
+
+
+class Ligacao:
+    """Atende quem prova que tem o código e abre portas locais que levam aos outros computadores."""
+    def __init__(self, segredo, senha, porta, novo_par=lambda quem: None):
+        self._segredo, self._prova, self.porta, self._novo_par = bytes.fromhex(segredo), prova(senha), porta, novo_par
         self.ponto = None
-        self._segredo = bytes.fromhex(segredo) if segredo else None
         self._tarefas = set()
         self._laco = asyncio.new_event_loop()
         threading.Thread(target=self._laco.run_forever, daemon=True).start()
@@ -71,7 +81,10 @@ class _Rede:
 
     async def _abrir(self):
         self.ponto = await iroh.Endpoint.bind(iroh.EndpointOptions(preset=PRESET(), secret_key=self._segredo, alpns=[ALPN]))
-        await self._comecar()
+        self._criar(self._atender())
+
+    def na_internet(self):
+        return self.ponto.addr().relay_url() is not None
 
     def fechar(self):
         async def tudo():
@@ -84,19 +97,7 @@ class _Rede:
             logging.exception("falha ao fechar a ligação")
         self._laco.call_soon_threadsafe(self._laco.stop)
 
-
-class Atendente(_Rede):
-    """No computador que serve: entrega ao banco de dados quem provar que tem o código."""
-    def __init__(self, segredo, senha, porta):
-        self._prova, self.porta = prova(senha), porta
-        super().__init__(segredo)
-
-    def na_internet(self):
-        return self.ponto.addr().relay_url() is not None
-
-    async def _comecar(self):
-        self._criar(self._atender())
-
+    # ---------- quem chega ----------
     async def _atender(self):
         while chegou := await self.ponto.accept_next():
             self._criar(self._conexao(chegou))
@@ -105,67 +106,56 @@ class Atendente(_Rede):
         try:
             con = await asyncio.wait_for((await chegou.accept()).connect(), ESPERA)
             while True:
-                self._criar(self._canal(con, await con.accept_bi()))
+                self._criar(self._entregar(con, await con.accept_bi()))
         except (iroh.IrohError, OSError, TimeoutError):
             pass  # o outro lado saiu
 
-    async def _canal(self, con, canal):
+    async def _entregar(self, con, canal):
         escritor = None
         try:
             if not hmac.compare_digest(await asyncio.wait_for(canal.recv().read_exact(32), ESPERA), self._prova):
                 con.close(1, b"recusado")
                 return
+            self._novo_par(str(con.remote_id()))
             leitor, escritor = await asyncio.open_connection("127.0.0.1", self.porta)
-            ida, volta = await _juntar(leitor, escritor, canal)
-            pedido = asyncio.create_task(volta)
-            try:
-                await ida
-            finally:
-                pedido.cancel()
-                await asyncio.gather(pedido, return_exceptions=True)
+            ida, volta = _juntar(leitor, escritor, canal)
+            await _ate_o_fim(ida, volta)
         except (iroh.IrohError, OSError, TimeoutError):
             pass
         finally:
             if escritor:
                 escritor.close()
 
+    # ---------- chamar o outro ----------
+    def ponte(self, destino):
+        """Devolve a porta local que leva ao banco de dados do outro computador."""
+        return self._chamar(self._ponte(destino), 10)
 
-class Ponte(_Rede):
-    """No outro computador: uma porta local que leva ao servidor do sócio."""
-    def __init__(self, destino, senha):
-        self.destino, self._prova = destino, prova(senha)
-        self._con, self.porta = None, 0
-        super().__init__()
+    async def _ponte(self, destino):
+        estado = {"con": None, "vez": asyncio.Lock()}
 
-    async def _comecar(self):
-        self._vez = asyncio.Lock()
-        self._local = await asyncio.start_server(self._pedido, "127.0.0.1", 0)
-        self.porta = self._local.sockets[0].getsockname()[1]
+        async def pedido(leitor, escritor):
+            try:
+                ida, volta = _juntar(leitor, escritor, await self._canal(destino, estado))
+                await _ate_o_fim(volta, ida)
+            except (iroh.IrohError, OSError, TimeoutError):
+                pass  # fechar sem resposta já avisa que não há conexão
+            finally:
+                escritor.close()
+        local = await asyncio.start_server(pedido, "127.0.0.1", 0)
+        return local.sockets[0].getsockname()[1]
 
-    async def _canal(self):
-        async with self._vez:
+    async def _canal(self, destino, estado):
+        async with estado["vez"]:
             for nova in (False, True):
-                if nova or not self._con or self._con.close_reason() is not None:
-                    destino = iroh.EndpointAddr(iroh.EndpointId.from_string(self.destino), None, DICAS.get(self.destino, []))
-                    self._con = await asyncio.wait_for(self.ponto.connect(destino, ALPN), ESPERA)
+                con = estado["con"]
+                if nova or not con or con.close_reason() is not None:
+                    onde = iroh.EndpointAddr(iroh.EndpointId.from_string(destino), None, DICAS.get(destino, []))
+                    con = estado["con"] = await asyncio.wait_for(self.ponto.connect(onde, ALPN), ESPERA)
                 try:
-                    canal = await asyncio.wait_for(self._con.open_bi(), ESPERA)
+                    canal = await asyncio.wait_for(con.open_bi(), ESPERA)
                     await canal.send().write_all(self._prova)
                     return canal
                 except iroh.IrohError:
                     if nova:
                         raise
-
-    async def _pedido(self, leitor, escritor):
-        try:
-            ida, volta = await _juntar(leitor, escritor, await self._canal())
-            pedido = asyncio.create_task(ida)
-            try:
-                await volta
-            finally:
-                pedido.cancel()
-                await asyncio.gather(pedido, return_exceptions=True)
-        except (iroh.IrohError, OSError, TimeoutError):
-            pass  # fechar sem resposta já avisa que não há conexão
-        finally:
-            escritor.close()

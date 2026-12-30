@@ -1,8 +1,9 @@
 """Servidor dentro do próprio programa.
 
-Um dos sócios deixa o computador dele guardar o banco de dados (PocketBase). O
-servidor roda em um processo à parte, sem janela, e continua ligado quando o
-programa é fechado. O outro sócio chega até ele pela ligação direta.
+Cada sócio tem no próprio computador um banco de dados (PocketBase) completo.
+Não há computador principal: os bancos se copiam um do outro pela ligação direta.
+O servidor roda em um processo à parte, sem janela, e continua ligado quando o
+programa é fechado.
 """
 import json
 import logging
@@ -12,8 +13,11 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
+
+from .livro import Erro
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EMAIL = "caixa@aj.local"
@@ -46,13 +50,14 @@ def _responde(porta):
 
 
 def _gravar(caminho, dados):
-    with open(caminho + ".tmp", "w", encoding="utf-8") as f:
+    tmp = f"{caminho}.{os.getpid()}-{threading.get_ident()}.tmp"  # a janela e o servidor podem gravar ao mesmo tempo
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dados, f)
         f.flush()
         os.fsync(f.fileno())
     for falta in range(20, -1, -1):
         try:
-            return os.replace(caminho + ".tmp", caminho)
+            return os.replace(tmp, caminho)
         except PermissionError:  # no Windows, o outro processo pode estar lendo
             if not falta:
                 raise
@@ -121,22 +126,48 @@ class Servidor:
 
     def situacao(self):
         e = _ler(self._estado) if self.rodando() else {}
-        return {"ligado": bool(e), "internet": bool(e.get("internet"))}
+        return {"ligado": bool(e), "internet": bool(e.get("internet")), "par": bool(e.get("par")), "conhece": bool(self.config().get("pares"))}
 
-    def criar(self):
-        """Prepara a conta na primeira vez. Depois, o mesmo código continua valendo."""
+    def criar(self, codigo=None):
+        """Prepara este computador, sozinho ou com o código do outro sócio. Devolve o código daqui, que continua valendo depois."""
         from .ligacao import novo_segredo
-        from .nuvem import novo_codigo
+        from .nuvem import abrir_codigo, novo_codigo
         os.makedirs(self.pasta, exist_ok=True)
-        if not self.config():
+        outro, cfg = abrir_codigo(codigo) if codigo else None, self.config()
+        if outro and cfg and outro["url"] == cfg["url"]:
+            raise Erro("Este é o código deste computador. Cole o código que o outro sócio enviou.")
+        if not cfg or (outro and outro["senha"] != cfg["senha"]):
+            if self.rodando():
+                self.desligar()
             dados = os.path.join(self.pasta, "dados")
             if os.path.exists(dados):  # banco sem a senha dele não serve mais, mas não se apaga
                 os.rename(dados, f"{dados}-antigo-{int(time.time())}")
             segredo, quem = novo_segredo()
-            senha, url = secrets.token_urlsafe(32), "p2p://" + quem
-            _gravar(self._config, {"url": url, "email": EMAIL, "senha": senha, "segredo": segredo, "codigo": novo_codigo(url, EMAIL, senha), "porta": _porta_livre()})
+            senha, url = outro["senha"] if outro else secrets.token_urlsafe(32), "p2p://" + quem
+            _gravar(self._config, {"url": url, "email": EMAIL, "senha": senha, "segredo": segredo, "codigo": novo_codigo(url, EMAIL, senha, outro and outro["chave"]),
+                                   "porta": _porta_livre(), "pares": []})
+        if outro:
+            self.novo_par(outro["url"][6:])
         self._mudar(ativo=True)
         return self.config()["codigo"]
+
+    def novo_par(self, quem):
+        """Anota outro computador que tem o código. O processo do servidor passa a procurá-lo também."""
+        pares = self.config().get("pares", [])
+        if quem not in pares and "p2p://" + quem != self.url():
+            self._mudar(pares=[quem, *pares][:4])
+
+    def esperar_par(self, espera=60):
+        """Espera a primeira cópia completa com o outro computador. Enquanto ela anda, o prazo recomeça."""
+        fim, antes = time.monotonic() + espera, 0
+        while time.monotonic() < fim:
+            e = _ler(self._estado)
+            if e.get("par"):
+                return True
+            if e.get("copiados", 0) != antes:
+                fim, antes = time.monotonic() + espera, e.get("copiados", 0)
+            time.sleep(0.3)
+        return False
 
     def ligar(self, espera=60):
         """Liga se estiver parado e espera responder."""
@@ -252,8 +283,10 @@ def servir(pasta, versao=""):
         if os.path.exists(sobra):
             os.unlink(sobra)
     banco = rede = grupo = None
+    copias = {}
     try:
-        from .ligacao import Atendente
+        from .copia import Copiador
+        from .ligacao import Ligacao
         ultimo, espera, tentar_rede = None, 1, 0
         while not os.path.exists(parar) and controle.ativo():
             if banco is None or banco.poll() is not None:
@@ -278,16 +311,22 @@ def servir(pasta, versao=""):
                     rede.porta = porta
             if rede is None and time.monotonic() >= tentar_rede:
                 try:
-                    rede = Atendente(cfg["segredo"], cfg["senha"], cfg["porta"])
+                    rede = Ligacao(cfg["segredo"], cfg["senha"], cfg["porta"], controle.novo_par)
                 except Exception:  # sem rede, este computador continua usando o próprio banco
                     logging.exception("a ligação direta não abriu")
                     tentar_rede = time.monotonic() + 60
-            agora = {"versao": versao, "internet": bool(rede and rede.na_internet())}
+            for quem in controle.config().get("pares", []) if rede else ():
+                if quem not in copias:
+                    copias[quem] = Copiador(rede, quem, cfg)
+                    copias[quem].start()
+            agora = {"versao": versao, "internet": bool(rede and rede.na_internet()), "par": any(c.ligado for c in copias.values()), "copiados": sum(c.copiados for c in copias.values())}
             if agora != ultimo:
                 _gravar(estado, agora)
                 ultimo = agora
             time.sleep(0.5)
     finally:
+        for c in copias.values():
+            c.parar.set()
         if rede:
             rede.fechar()
         if banco and banco.poll() is None:

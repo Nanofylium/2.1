@@ -339,10 +339,7 @@ function banco() {
 }
 async function enviar(entrando) {
   const falha = x => toast((entrando ? '' : 'Registrado aqui, mas não enviado: ') + x.message);
-  if (P.nuvem) {
-    const envio = nuvem().catch(falha);
-    if (!P.direta || P.servidor) await envio;  // o computador do outro sócio pode demorar a responder, e a tela não espera
-  }
+  if (P.nuvem) await nuvem().catch(falha);
   if (P?.pasta) await sincronizar().catch(falha);
 }
 $('b-ofx').addEventListener('click', () => agir(async () => {
@@ -591,10 +588,11 @@ $('dl-x').addEventListener('click', () => $('dl').close());
 let ultimoEnvio = null, falhaNuvem = '';
 function estadoNuvem() {
   const s = P.servidor, troca = ultimoEnvio ? ` Última troca às ${ultimoEnvio.toLocaleTimeString('pt-BR')}.` : '';
-  $('n-estado').textContent = !P.nuvem ? 'Cada registro chega sozinho ao outro sócio, cifrado. O servidor pode ser o computador de um de vocês, sem mensalidade.'
-    : s ? (!s.ligado ? 'O servidor deste computador está abrindo ou parado.' : s.internet ? 'Este computador é o servidor e está pronto para receber o outro sócio.' : 'Este computador é o servidor, mas ainda não alcançou a internet.')
-      + ' Ele continua ligado com o programa fechado e abre junto com o Windows. Se o computador desligar ou dormir, os registros esperam e vão depois.' + troca
-    : falhaNuvem || (P.direta ? 'Ligado direto ao computador do outro sócio.' : 'Ligado.') + troca;
+  $('n-estado').textContent = !P.nuvem ? 'Cada computador guarda tudo, e os dois trocam os registros direto, cifrados. Não há computador principal nem servidor para alugar.'
+    : s ? (falhaNuvem || (!s.ligado ? 'O banco de dados deste computador está abrindo.' : s.par ? 'Ligado ao computador do outro sócio. Os dois estão iguais.'
+      : !s.conhece ? 'Ligado. Falta o outro sócio usar o código.' : s.internet ? 'O computador do outro sócio está desligado ou sem internet. Os registros vão quando os dois estiverem ligados.' : 'Sem internet. Os registros vão quando ela voltar.'))
+      + ' A troca continua com o programa fechado e liga junto com o Windows.'
+    : (falhaNuvem || 'Ligado.') + troca;
 }
 const NOMES = {entrada: 'registrou uma entrada de', compra: 'declarou uma compra de', correcao: 'corrigiu um lançamento para'};
 function novidade(l) {
@@ -643,10 +641,10 @@ $('fn').addEventListener('submit', e => {
   }, 'n-err');
 });
 $('n-aqui').addEventListener('click', () => agir(async () => {
-  $('n-estado').textContent = 'Abrindo o servidor. Pode levar até um minuto.';
+  $('n-estado').textContent = 'Abrindo o banco de dados. Pode levar até um minuto.';
   try { await api('servidor_ligar'); await pinta(); } finally { estadoNuvem(); }
   await nuvem();
-  toast('Servidor ligado neste computador. Agora mande o código ao outro sócio.');
+  toast('Envio automático ligado. Agora mande o código ao outro sócio.');
 }, 'n-aqui-err'));
 $('n-copiar').addEventListener('click', () => agir(async () => {
   const c = await api('nuvem_codigo');
@@ -671,6 +669,7 @@ $('q-x').addEventListener('click', () => $('dn').close());
 $('fk').addEventListener('submit', e => {
   e.preventDefault();
   agir(async () => {
+    toast('Procurando o computador do outro sócio. Pode levar até dois minutos.');
     await api('nuvem_entrar', $('q-codigo').value);
     $('q-codigo').value = '';
     $('dn').close();

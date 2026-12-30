@@ -23,17 +23,18 @@ class Resposta(http.server.BaseHTTPRequestHandler):
 web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Resposta)
 threading.Thread(target=web.serve_forever, daemon=True).start()
 segredo, quem = ligacao.novo_segredo()
-servidor = ligacao.Atendente(segredo, "senha", web.server_port)
+servidor = ligacao.Ligacao(segredo, "senha", web.server_port)
 for _ in range(60):
     if servidor.na_internet():
         break
     time.sleep(0.5)
 print("retransmissor:", servidor.ponto.addr().relay_url())
-ponte = ligacao.Ponte(quem, "senha")
+outro = ligacao.Ligacao(ligacao.novo_segredo()[0], "senha", 1)
+porta = outro.ponte(quem)
 for tentativa in range(6):
     inicio = time.monotonic()
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{ponte.porta}/", timeout=40) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{porta}/", timeout=40) as r:
             assert r.read() == DADOS
         print(f"2 MB em {time.monotonic() - inicio:.1f} s, tentativa {tentativa + 1}")
         break
@@ -42,6 +43,5 @@ for tentativa in range(6):
         time.sleep(3)
 else:
     sys.exit(1)
-print("caminhos:", ponte._con.paths())
-ponte.fechar()
+outro.fechar()
 servidor.fechar()

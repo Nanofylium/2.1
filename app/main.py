@@ -12,7 +12,7 @@ import time
 from datetime import date, datetime
 
 from . import VERSAO, analista, blockchain, certificado, conferencia, documentos, extrato, leitor, relatorio
-from .nuvem import Nuvem, novo_codigo
+from .nuvem import Nuvem, abrir_codigo, novo_codigo
 from .servidor import Servidor
 from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
 
@@ -117,7 +117,7 @@ class Api:
             "alertas": conferencia.alertas(l, banco), "banco": banco, "analise": analista.analisar(l),
             "extratos": [{k: e[k] for k in ("banco", "conta", "inicio", "fim", "socio", "em")} for e in extratos], "falhas": self._livro.verificar(),
             "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""), "nuvem": bool(self._nuvem.codigo()),
-            "direta": self._nuvem.direta(), "servidor": self._servidor.situacao() if self._nuvem.neste_computador() else None,
+            "servidor": self._servidor.situacao() if self._nuvem.neste_computador() else None,
             "razao": self._livro._config("razao", ""), "cnpj": documentos.formatar(self._livro._config("cnpj", "")),
         }
 
@@ -208,18 +208,30 @@ class Api:
     @ponte
     def nuvem_entrar(self, codigo):
         """Também funciona antes do login, para o segundo sócio ou um computador novo."""
-        self._nuvem.conectar("".join(str(codigo).split()))
+        codigo = "".join(str(codigo).split())
+        if not abrir_codigo(codigo)["url"].startswith("p2p://"):
+            if self._nuvem.neste_computador():
+                self._servidor.desligar()
+            return self._nuvem.conectar(codigo)
+        meu = self._servidor.criar(codigo)
+        try:
+            self._abrir_servidor()
+            if not self._servidor.esperar_par():
+                raise Erro("Não alcancei o computador do outro sócio. Nesta primeira vez, os dois precisam estar ligados e com internet. Tente de novo.")
+            self._nuvem.conectar(meu)
+        except Exception:
+            self._servidor.desligar()
+            raise
 
     @ponte
     def servidor_ligar(self):
-        """Este computador passa a guardar o banco de dados dos dois sócios."""
+        """O primeiro sócio liga e recebe o código para mandar ao outro."""
         self._logado()
         if self._nuvem.codigo():
-            raise Erro("O envio automático já está ligado. Desligue antes de trocar de servidor.")
+            raise Erro("O envio automático já está ligado.")
         codigo = self._servidor.criar()
         try:
-            if not self._servidor.ligar():
-                raise Erro("O servidor não abriu. Veja se o antivírus bloqueou o programa e tente de novo.")
+            self._abrir_servidor()
             self._nuvem.conectar(codigo)
         except Exception:
             self._servidor.desligar()
@@ -229,6 +241,10 @@ class Api:
     def servidor_situacao(self):
         self._logado()
         return self._servidor.situacao() if self._nuvem.neste_computador() else None
+
+    def _abrir_servidor(self):
+        if not self._servidor.ligar():
+            raise Erro("O banco de dados não abriu. Veja se o antivírus bloqueou o programa e tente de novo.")
 
     def _religar(self):
         try:
@@ -646,34 +662,27 @@ def autoteste(saida):
             r = api.enviar_relatorio("2026-01")
             assert r["ok"] and len(api.relatorios()["dados"]["lista"]) == 1, r
             analise = api.painel()["dados"]["analise"]
-            # O servidor de dentro do programa, em um processo à parte, com o outro sócio pela ligação direta
-            srv = Servidor(os.path.join(t, "servidor"), VERSAO)
-            codigo = srv.criar()
+            # O banco de dados de dentro do programa, em processos à parte: um para cada sócio
+            um, dois = (Servidor(os.path.join(t, p), VERSAO) for p in ("um", "dois"))
             try:
-                assert srv.ligar(120), "o servidor de dentro do programa não abriu"
-                n = Nuvem(api._livro, srv)
+                codigo = um.criar()
+                assert um.ligar(120), "o banco de dados de dentro do programa não abriu"
+                n = Nuvem(api._livro, um)
                 n.conectar(codigo)
                 n.sincronizar()
-                assert n.neste_computador()
-                outro = Nuvem(Livro(os.path.join(t, "b.db")))
-                for _ in range(6):  # depende de sites de fora, então só fica anotado
-                    try:
-                        outro.conectar(codigo)
-                        res["ligacao"] = outro.sincronizar()["confirmar"][0]["nome"]
-                        break
-                    except Erro as e:
-                        res["ligacao"] = str(e)
-                        time.sleep(5)
-                outro.desconectar()
-                outro.livro.db.close()
+                meu = dois.criar(codigo)
+                assert dois.ligar(120)
+                res["ligacao"] = dois.esperar_par(60)  # depende de sites de fora, então só fica anotado
+                if res["ligacao"]:
+                    outro = Nuvem(Livro(os.path.join(t, "b.db")), dois)
+                    outro.conectar(meu)
+                    assert outro.sincronizar()["confirmar"][0]["nome"] == "Teste"
+                    outro.livro.db.close()
             finally:
-                srv.desligar()
-                try:
-                    with open(os.path.join(srv.pasta, "erros.log"), encoding="utf-8") as f:
-                        res["erros_servidor"] = f.read()[-2000:]
-                except OSError:
-                    pass
-            assert not srv.rodando()
+                for s in (um, dois):
+                    s.desligar()
+                    res["erros_" + os.path.basename(s.pasta)] = open(os.path.join(s.pasta, "erros.log"), encoding="utf-8").read()[-2000:] if os.path.exists(os.path.join(s.pasta, "erros.log")) else ""
+            assert not um.rodando() and not dois.rodando()
             api.sair()
             j = webview.create_window("autoteste", os.path.join(WEB, "index.html"), js_api=api, hidden=True)
             api._janela = j

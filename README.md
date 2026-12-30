@@ -23,15 +23,15 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 
 ## Como os sócios ficam com os mesmos dados
 
-Cada computador guarda o histórico completo. Com o **envio automático**, cada registro vai cifrado para um servidor [PocketBase](servidor/README.md) e chega ao outro sócio em até 20 segundos, com o programa aberto nos dois lados. Sem internet, o registro fica guardado e é enviado depois.
+Cada computador guarda o histórico completo. Com o **envio automático**, cada registro chega cifrado ao outro sócio em menos de um minuto, com o programa aberto nos dois lados. Sem internet, o registro fica guardado e é enviado depois.
 
-### O servidor pode ser o computador de um dos sócios
+### Tudo dentro do `.exe`, sem computador principal
 
-Em **Sócios > Envio automático**, um dos sócios clica em **Usar este computador como servidor** e manda o código ao outro. O PocketBase já vem dentro do `.exe`. Não há mensalidade nem mudança no roteador.
+Cada computador tem um banco de dados completo, que já vem dentro do `.exe`, e os dois se copiam. Em **Sócios > Envio automático**, o primeiro sócio clica em **Ligar envio automático** e manda o código. O outro clica em **Tenho um código**. Não há mensalidade nem mudança no roteador.
 
-- O servidor continua ligado com o programa fechado e abre junto com o Windows, em segundo plano, até ser desligado na mesma tela. Desligue antes de apagar ou trocar o `.exe`.
-- **Computador desligado, dormindo ou sem internet:** os dois continuam lançando, cada um no seu, e a troca acontece quando ele voltar.
-- **Computador perdido:** o outro sócio tem o histórico completo. Ele liga o servidor no computador dele e manda um código novo.
+- **Um dos dois desligado:** o outro continua lançando. A troca acontece quando os dois computadores estiverem ligados e com internet ao mesmo tempo, mesmo com o programa fechado. **Se nunca coincidirem, os registros não se encontram.** Nesse caso, use também a pasta compartilhada, ou alugue um servidor.
+- **Computador perdido:** o outro tem tudo. No computador novo, use o código do outro sócio. Um código antigo não pode ser cancelado: quem ficou com o computador perdido continua recebendo se souber a senha do Windows.
+- A troca liga junto com o Windows, em segundo plano, até ser desligada na mesma tela. Desligue antes de apagar ou trocar o `.exe`.
 - **Fora da mesma rede:** a ligação usa o [iroh](https://github.com/n0-computer/iroh). Ele tenta o caminho direto e, se a rede não deixar, passa por retransmissores públicos e gratuitos da n0. Eles veem os endereços de internet e o volume, mas não o conteúdo. São **sem garantia de funcionamento** e indicados pela n0 para uso pequeno, não para produção. Se pararem, os registros ficam guardados e restam a pasta compartilhada, o arquivo ou um servidor alugado.
 - Quem não tem o código não chega ao banco de dados.
 
@@ -47,7 +47,7 @@ Em um computador novo: abra o arquivo mais recente do caixa e entre com a sua se
 | Lançar em nome do outro sócio | Exige a senha dele |
 | Refazer lançamentos que o outro sócio já recebeu | O computador do outro acusa duas versões |
 | Refazer lançamentos que ninguém recebeu ainda | **Não é detectado.** O envio automático reduz esse intervalo a segundos |
-| Alterar ou apagar registros no servidor | A API recusa. O administrador do servidor, ou o sócio dono do computador que serve, consegue apagar, mas não ler nem alterar sem ser notado |
+| Alterar ou apagar registros no servidor | A API recusa. O administrador do servidor consegue apagar, mas não ler nem alterar sem ser notado |
 | Apagar o banco inteiro | Os dados voltam do arquivo do outro sócio, até a última troca |
 | Não declarar uma compra paga pela conta do banco | Aparece em Banco, quando o extrato OFX é importado |
 | Não declarar uma compra paga em dinheiro vivo ou por outra conta | **Não é detectado** |
@@ -99,6 +99,7 @@ A cada envio ao GitHub, o fluxo em `.github/workflows/exe.yml` testa, gera e tes
 - `app/nuvem.py`: envio automático
 - `app/servidor.py`: servidor dentro do programa
 - `app/ligacao.py`: ligação direta entre os computadores
+- `app/copia.py`: cópia entre os bancos de dados dos sócios
 - `servidor/`: banco de dados e servidor alugado
 - `app/relatorio.py`: livro-caixa mensal
 - `app/documentos.py`: CPF e CNPJ

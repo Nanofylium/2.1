@@ -2,7 +2,7 @@
 
 É um [PocketBase](https://github.com/pocketbase/pocketbase) (MIT) com duas tabelas que só aceitam registros novos. Ele guarda tudo **cifrado**: a chave fica só nos computadores dos sócios, então a hospedagem não lê valores, nomes nem notas.
 
-**Esta pasta só é necessária para alugar um servidor.** O `.exe` já traz o servidor: em Sócios, "Usar este computador como servidor".
+**Esta pasta só é necessária para alugar um servidor.** O `.exe` já traz o banco de dados e funciona sem servidor alugado.
 
 ## Colocar no ar no Railway
 
