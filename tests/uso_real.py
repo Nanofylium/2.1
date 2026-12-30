@@ -58,6 +58,8 @@ class Computador:
         self.erros_js = []
         self.g.on("pageerror", lambda e: self.erros_js.append(str(e)))
         self.g.set_default_timeout(12000)
+        self.vistos = 0
+        self.g.evaluate("window._avisos=[];new MutationObserver(()=>_avisos.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'),{childList:true})")
         self.g.wait_for_function("document.body.dataset.pronto=='login'", timeout=60000)
 
     def fechar(self):
@@ -169,8 +171,11 @@ class Computador:
         return re.sub(r"\s+", " ", self.g.inner_text(sel)).strip()
 
     def aviso(self, trecho, espera=20):
-        """Espera a mensagem que aparece no canto da tela."""
-        self.g.wait_for_function("t=>{const e=document.getElementById('toast');return !e.hidden&&e.textContent.includes(t)}", arg=trecho, timeout=espera * 1000)
+        """Espera a mensagem que aparece no canto da tela, mesmo que outra tome o lugar dela logo depois."""
+        try:
+            self.vistos = self.g.wait_for_function("([t,n])=>{const i=_avisos.findIndex((x,i)=>i>=n&&x.includes(t));return i<0?0:i+1}", arg=[trecho, self.vistos], timeout=espera * 1000).json_value()
+        except Exception:
+            raise AssertionError(f"não apareceu {trecho!r}. Últimos avisos: {self.g.evaluate('_avisos.slice(-6)')}") from None
 
     def preencher(self, p, **k):
         for c, v in k.items():
