@@ -79,16 +79,17 @@ class Computador:
 
     def dialogo(self, caminho):
         """Escreve o caminho na janela Abrir ou Salvar do Windows e confirma."""
+        import win32con
+        import win32gui
         from pywinauto import Desktop
+        nossa = lambda w: (d := win32gui.GetWindow(w.handle, win32con.GW_OWNER)) and win32gui.GetWindowText(d) == "Caixa AJ"  # o GitHub deixa outra janela aberta
         fim = time.monotonic() + 30
         while True:
-            jan = [w for w in Desktop(backend="win32").windows(class_name="#32770", visible_only=True) if w.is_enabled()]
+            jan = [w for w in Desktop(backend="win32").windows(class_name="#32770", visible_only=True) if w.is_enabled() and nossa(w)]
             if jan:
                 break
             assert time.monotonic() < fim, "a janela do Windows não abriu"
             time.sleep(0.5)
-        import win32con
-        import win32gui
         from pywinauto.keyboard import send_keys
         time.sleep(2)
         self.tela_inteira("windows-" + re.sub(r"\W", "", os.path.basename(caminho))[:20])
