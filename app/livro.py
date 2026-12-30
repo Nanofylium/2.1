@@ -231,6 +231,8 @@ def limpar(tipo, d):
         if type(d.get("termo")) is not int or d["termo"] < 1:
             raise Erro("É preciso aceitar o termo entre os sócios.")
         return {"empresa": _texto(d, "empresa", "empresa", 64), "nome": _texto(d, "nome", "nome", 60), "cofre": cofre, "termo": d["termo"]}
+    if tipo == "dados_empresa":
+        return {"razao": _texto(d, "razao", "razão social", 150, False), "cnpj": _fiscal(d)["cnpj"]}
     if tipo == "aparelho":
         return {"empresa": _texto(d, "empresa", "empresa", 64)}
     raise Erro("Tipo de registro desconhecido.")
@@ -368,7 +370,7 @@ class Livro:
 
     def registrar(self, tipo, dados):
         if tipo not in ("entrada", "compra", "correcao", "extrato", "justificativa", "ciencia",
-                        "relatorio", "abertura", "carimbo"):
+                        "relatorio", "abertura", "carimbo", "dados_empresa"):
             raise Erro("Tipo de registro desconhecido.")
         with self.trava, self._transacao():
             limpo = limpar(tipo, dados)
@@ -434,6 +436,11 @@ class Livro:
             nomes = self.socios()
             return [{**r["dados"], "hash": r["hash"], "em": r["em"], "socio_id": r["socio"], "socio": nomes.get(r["socio"], {}).get("nome", "?")}
                     for r in self._lidos() if r["tipo"] == tipo]
+
+    def dados_empresa(self):
+        """Os últimos dados da empresa que um dos sócios informou. Valem para os dois."""
+        d = max(self.do_tipo("dados_empresa"), key=lambda x: x["em"], default=None)
+        return {k: d[k] if d else self._config(k, "") for k in ("razao", "cnpj")}  # até a 0.8.0, ficavam só neste computador
 
     def lancamentos(self):
         """Lançamentos em ordem, com o valor atual depois das correções."""

@@ -67,4 +67,5 @@ def alertas(lancamentos, banco=None):
         if atraso > 7:
             avisa("Declarada com atraso", x, f"Foi registrada {atraso} dias depois da compra.")
         anteriores.append(x)
-    return saida[::-1]
+    gerais = [a for a in saida if not a["num"]]  # valem para o caixa todo: vão na frente, para não sumirem no fim da lista
+    return gerais + [a for a in saida[::-1] if a["num"]]

@@ -542,7 +542,7 @@ $('fl').addEventListener('submit', e => { e.preventDefault(); livro('pdf'); });
 $('r-csv').addEventListener('click', () => livro('csv'));
 $('fr').addEventListener('submit', e => {
   e.preventDefault();
-  agir(async () => { await api('dados_empresa', $('r-razao').value, $('r-cnpj').value); toast('Dados da empresa salvos.'); }, 'r2-err');
+  agir(async () => { await api('dados_empresa', $('r-razao').value, $('r-cnpj').value); toast('Dados da empresa salvos. Valem para os dois sócios.'); await enviar(); }, 'r2-err');
 });
 
 /* ---------- troca entre sócios ---------- */

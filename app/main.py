@@ -118,7 +118,7 @@ class Api:
             "extratos": [{k: e[k] for k in ("banco", "conta", "inicio", "fim", "socio", "em")} for e in extratos], "falhas": self._livro.verificar(),
             "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""), "nuvem": bool(self._nuvem.codigo()),
             "servidor": self._servidor.situacao() if self._nuvem.neste_computador() else None,
-            "ficha": bool(self._livro._config("ficha", "")), "razao": self._livro._config("razao", ""), "cnpj": documentos.formatar(self._livro._config("cnpj", "")),
+            "ficha": bool(self._livro._config("ficha", "")), "razao": self._livro.dados_empresa()["razao"], "cnpj": documentos.formatar(self._livro.dados_empresa()["cnpj"]),
         }
 
     @ponte
@@ -271,7 +271,7 @@ class Api:
         codigo = self._nuvem.codigo()
         if not codigo:
             raise Erro("Ligue o envio automático primeiro.")
-        dados = relatorio.ficha(self._livro._config("razao", "") or "AJ Serviços de Construção", codigo, [s["nome"] for s in self._livro.socios().values()])
+        dados = relatorio.ficha(self._livro.dados_empresa()["razao"] or "AJ Serviços de Construção", codigo, [s["nome"] for s in self._livro.socios().values()])
         c = self._dialogo(webview.FileDialog.SAVE, save_filename="ficha-de-recuperacao.pdf")
         if not c:
             return False
@@ -529,7 +529,7 @@ class Api:
         dados = relatorio.montar(self._livro.lancamentos(), ano, m)
         if formato == "csv":
             return relatorio.em_csv(*dados)
-        return relatorio.em_pdf(*dados, ano, m, self._livro._config("razao", "") or "AJ Serviços de Construção", self._livro._config("cnpj", ""), self._assinaturas(mes), final_do_mes)
+        return relatorio.em_pdf(*dados, ano, m, self._livro.dados_empresa()["razao"] or "AJ Serviços de Construção", self._livro.dados_empresa()["cnpj"], self._assinaturas(mes), final_do_mes)
 
     @ponte
     def livro_caixa(self, mes, formato):
@@ -551,8 +551,9 @@ class Api:
         cnpj = documentos.limpo(str(cnpj))
         if cnpj and not documentos.cnpj_valido(cnpj):
             raise Erro("O CNPJ está incorreto.")
-        self._livro._gravar_config("razao", str(razao).strip()[:150])
-        self._livro._gravar_config("cnpj", cnpj)
+        novo = {"razao": str(razao).strip()[:150], "cnpj": cnpj}
+        if novo != self._livro.dados_empresa() or not self._livro.do_tipo("dados_empresa"):
+            self._livro.registrar("dados_empresa", novo)
 
     # ---------- troca com o outro sócio ----------
     def _exportar(self):
@@ -767,6 +768,18 @@ def autoteste(saida):
     return 0 if res["ok"] else 1
 
 
+def _tela_pequena():
+    """A janela não cabe inteira? Então abre maximizada, como em notebooks de 1366 x 768."""
+    import webview
+    try:
+        import ctypes
+        escala = ctypes.windll.user32.GetDpiForSystem() / 96
+        t = webview.screens[0]
+        return t.width < 1240 * escala or t.height < 900 * escala
+    except Exception:
+        return False
+
+
 def principal():
     if len(sys.argv) == 3 and sys.argv[1] == "--autoteste":
         sys.exit(autoteste(sys.argv[2]))
@@ -777,5 +790,5 @@ def principal():
     api = Api(Livro(os.path.join(dados, "caixa.db")), Servidor(os.path.join(dados, "servidor"), VERSAO))
     threading.Thread(target=api._religar, daemon=True).start()
     api._janela = webview.create_window("Caixa AJ", os.path.join(WEB, "index.html"), js_api=api,
-                                        width=1200, height=820, min_size=(420, 600), background_color="#111111")
+                                        width=1200, height=820, min_size=(420, 600), background_color="#111111", maximized=_tela_pequena())
     webview.start()

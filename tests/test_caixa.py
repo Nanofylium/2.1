@@ -303,3 +303,19 @@ def test_arquivo_cifrado_com_o_codigo(tmp_path):
 def test_ficha_de_recuperacao():
     from app import nuvem as N, relatorio
     assert relatorio.ficha("AJ & Cia", N.novo_codigo("p2p://" + "a" * 64, "caixa@aj.local", "s" * 43), ["Ana", "Bia"]).startswith(b"%PDF")
+
+
+def test_dados_da_empresa_valem_para_os_dois(ana, tmp_path):
+    ana.registrar("dados_empresa", {"razao": "AJ LTDA", "cnpj": "11222333000181"})
+    b = L.Livro(str(tmp_path / "outro.db"))
+    b.importar(ana.exportar(), confirmar=True)
+    assert b.dados_empresa() == {"razao": "AJ LTDA", "cnpj": "11222333000181"}
+    with pytest.raises(L.Erro):
+        ana.registrar("dados_empresa", {"razao": "AJ", "cnpj": "11222333000182"})
+
+
+def test_saldo_negativo_aparece_primeiro(ana):
+    for _ in range(10):
+        ana.registrar("compra", compra())
+    from app import conferencia
+    assert conferencia.alertas(ana.lancamentos())[0]["titulo"] == "Saldo negativo"
