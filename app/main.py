@@ -59,7 +59,7 @@ def ponte(f):
             return {"ok": False, "erro": str(e)}
         except Exception:
             logging.exception("falha em %s", f.__name__)
-            return {"ok": False, "erro": "Algo deu errado. O lançamento não foi registrado."}
+            return {"ok": False, "erro": "Algo deu errado e a ação não foi concluída. Tente de novo."}
     chamada.__name__ = f.__name__
     return chamada
 
@@ -701,6 +701,7 @@ def autoteste(saida):
             assert ssl.create_default_context().get_ca_certs() is not None
             assert "zxing-cpp" in api.licencas()["dados"] and "graphic-walker" in api.licencas()["dados"]
             assert api._gerar_livro("2026-01", "pdf").startswith(b"%PDF")
+            assert relatorio.ficha("Teste", novo_codigo("https://exemplo.invalid", "a", "b"), ["Teste"]).startswith(b"%PDF")
             # Certificado de teste, criado na hora
             from cryptography import x509
             from cryptography.hazmat.primitives import hashes, serialization

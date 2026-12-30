@@ -92,7 +92,10 @@ class Computador:
         from pywinauto.keyboard import send_keys
         time.sleep(2)
         self.tela_inteira("windows-" + re.sub(r"\W", "", os.path.basename(caminho))[:20])
-        win32gui.SetForegroundWindow(jan[0].handle)
+        try:
+            win32gui.SetForegroundWindow(jan[0].handle)
+        except win32gui.error:
+            pass  # já está na frente
         teclas = re.sub(r"([{}()+^%~\[\]])", r"{\1}", caminho)
         if os.path.isdir(caminho):  # vai até a pasta pela barra de endereço e a escolhe
             send_keys("%d", pause=0.1)

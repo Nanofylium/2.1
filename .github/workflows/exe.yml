@@ -96,7 +96,7 @@ jobs:
           $libs = python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])"
           pyinstaller --noconfirm --onefile --windowed --name CaixaAJ --icon app/web/logo.ico `
             --add-data "app/web;app/web" --collect-data rapidocr --collect-submodules rapidocr --copy-metadata rapidocr --collect-submodules pyhanko --collect-data pyhanko `
-            --add-binary "$libs\zxing_cpp.libs\*.dll;zxing_cpp.libs" --collect-all iroh --collect-all nostr_sdk `
+            --add-binary "$libs\zxing_cpp.libs\*.dll;zxing_cpp.libs" --collect-all iroh --collect-all nostr_sdk --collect-submodules reportlab.graphics.barcode `
             --add-binary "servidor/pocketbase.exe;servidor" --add-data "servidor/pb_migrations;servidor/pb_migrations" executar.py
           if ($LASTEXITCODE -ne 0) { throw 'A geração falhou.' }
       - name: Testar o .exe
