@@ -14,6 +14,7 @@ import urllib.request
 from datetime import datetime, timedelta
 
 PAGINA = 500
+PRAZO = 300  # pelos retransmissores, uma foto grande leva minutos. Se o outro sair, a ligação fecha antes disso
 INTERVALO = 5
 _direto = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -31,7 +32,7 @@ class Banco:
         r = urllib.request.Request(self.base + caminho, method=metodo, data=None if corpo is None else json.dumps(corpo).encode(),
                                    headers={"Content-Type": "application/json", **({"Authorization": self.token} if self.token else {})})
         try:
-            with _direto.open(r, timeout=40) as x:
+            with _direto.open(r, timeout=PRAZO) as x:
                 return json.loads(x.read())
         except urllib.error.HTTPError as e:
             raise Recusado(e.code) from None

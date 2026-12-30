@@ -18,7 +18,7 @@ jobs:
       - run: docker create --name extrair caixa-aj-servidor && docker cp extrair:/pocketbase ./pocketbase
       - run: python -m pytest -q tests/test_servidor.py tests/test_embutido.py
         env:
-          POCKETBASE: ./pocketbase
+          POCKETBASE: ${{ github.workspace }}/pocketbase
   blockchain:
     runs-on: ubuntu-latest
     timeout-minutes: 5
