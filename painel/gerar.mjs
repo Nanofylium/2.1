@@ -15,6 +15,7 @@ const anotar = m => Object.keys(m.inputs).forEach(a => usados.add(a));
 // 1. sem mapas: a biblioteca deles (react-leaflet) tem licença que não é de código aberto, e o programa não usa mapas
 // 2. sem endereços externos
 // 3. palavras em português nos gráficos
+const feitas = new Set();  // cada troca tem de acontecer, também no Windows, onde o caminho usa barra invertida
 const adaptar = {
   name: 'adaptar',
   setup(b) {
@@ -41,12 +42,12 @@ const adaptar = {
       return {contents: 'export default ' + css[1]};
     });
 
-    b.onLoad({filter: /graphic-walker\/dist\/shadow-dom\.js$/}, a => ({contents: readFileSync(a.path, 'utf8').replace(/, _jsx\("link", \{ rel: "stylesheet", href: "https:\/\/unpkg[^}]*\}\)/, () => ''), loader: 'js'}));
-    b.onLoad({filter: /filterPill\.js$/}, a => ({loader: 'js', contents: trocar(trocar(readFileSync(a.path, 'utf8'), '"oneOf: ["', '"só ["'), '"notIn: ["', '"menos ["')}));
+    b.onLoad({filter: /graphic-walker[\\/]dist[\\/]shadow-dom\.js$/}, a => ({contents: (feitas.add('fora'), readFileSync(a.path, 'utf8')).replace(/, _jsx\("link", \{ rel: "stylesheet", href: "https:\/\/unpkg[^}]*\}\)/, () => ''), loader: 'js'}));
+    b.onLoad({filter: /filterPill\.js$/}, a => ({loader: 'js', contents: trocar(trocar((feitas.add('filtros'), readFileSync(a.path, 'utf8')), '"oneOf: ["', '"só ["'), '"notIn: ["', '"menos ["')}));
     const calculo = "({ sum: '', mean: 'Média de ', median: 'Mediana de ', min: 'Menor ', max: 'Maior ', count: 'Contagem de ' })";
-    b.onLoad({filter: /renderer\/native\/adapter\.js$/}, a => ({loader: 'js', contents: trocar(readFileSync(a.path, 'utf8'), 'label: `${aggregate}(${f.name})`',
+    b.onLoad({filter: /renderer[\\/]native[\\/]adapter\.js$/}, a => ({loader: 'js', contents: trocar((feitas.add('nomes'), readFileSync(a.path, 'utf8')), 'label: `${aggregate}(${f.name})`',
       `label: aggregate in ${calculo} ? ${calculo}[aggregate] + f.name : aggregate + ' de ' + f.name`)}));
-    b.onLoad({filter: /renderer\/native\/formats\.js$/}, a => ({loader: 'js', contents: trocar(readFileSync(a.path, 'utf8'), 'const words = {',
+    b.onLoad({filter: /renderer[\\/]native[\\/]formats\.js$/}, a => ({loader: 'js', contents: trocar((feitas.add('palavras'), readFileSync(a.path, 'utf8')), 'const words = {',
       `const words = { pt: { share: 'parte', upperWhisker: 'limite de cima', upperQuartile: '3º quartil', median: 'mediana', lowerQuartile: '1º quartil', lowerWhisker: 'limite de baixo', records: 'lançamentos', more: n => 'mais ' + n, empty: 'Nada para mostrar' },`)}));
   },
 };
@@ -75,4 +76,5 @@ const r = await build({
   legalComments: 'none', charset: 'utf8', alias: {'@kanaries/graphic-walker': './' + GW + 'index.js'},
 });
 anotar(r.metafile);
+if (feitas.size !== 4) throw new Error('Só foram feitas as trocas: ' + [...feitas]);
 console.log((Object.values(r.metafile.outputs)[0].bytes / 1e6).toFixed(1), 'MB,', licencas(), 'pacotes com licença');
