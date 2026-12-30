@@ -205,3 +205,37 @@ def test_processo_separado_liga_desliga_e_mantem_o_codigo(tmp_path):
     assert s.criar() == codigo
     s.desligar()
 
+
+
+# ---- diagnóstico
+import faulthandler, sys, traceback  # noqa
+_t0 = time.monotonic()
+_g, _l, _h = copia.Banco.gravar, copia.Banco.ler, copia.Banco._http
+
+
+def _http(self, m, c, corpo=None):
+    t = time.monotonic()
+    try:
+        r = _h(self, m, c, corpo)
+        x = "ok"
+        return r
+    except BaseException as e:
+        x = repr(e)[:150]
+        raise
+    finally:
+        d = time.monotonic() - t
+        if d > 1 or x != "ok" or m == "POST":
+            print(f"[{t - _t0:.1f}] {threading.current_thread().name} {self.base[17:22]} {m} {c[:40]} {x} {d:.2f}s", flush=True)
+
+
+copia.Banco._http = _http
+_e = esperar
+
+
+def esperar(f, tempo=30):  # noqa
+    try:
+        _e(f, tempo)
+    except AssertionError:
+        print("PAROU", time.monotonic() - _t0, flush=True)
+        faulthandler.dump_traceback(file=sys.__stderr__, all_threads=True)
+        raise
