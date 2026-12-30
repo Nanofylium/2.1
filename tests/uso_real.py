@@ -57,7 +57,7 @@ class Computador:
     def _pronta(self):
         self.erros_js = []
         self.g.on("pageerror", lambda e: self.erros_js.append(str(e)))
-        self.g.set_default_timeout(20000)
+        self.g.set_default_timeout(12000)
         self.g.wait_for_function("document.body.dataset.pronto=='login'", timeout=60000)
 
     def fechar(self):
@@ -87,18 +87,32 @@ class Computador:
                 break
             assert time.monotonic() < fim, "a janela do Windows não abriu"
             time.sleep(0.5)
-        time.sleep(1.5)
-        j = Desktop(backend="win32").window(handle=jan[0].handle)
-        self.tela_inteira("windows-" + re.sub(r"\W", "", os.path.basename(caminho))[:20])
-        campo = next(c for c in j.wrapper_object().descendants(class_name="Edit") if c.is_visible())
-        campo.set_edit_text(caminho)
-        time.sleep(0.5)
-        next(b for b in j.wrapper_object().descendants(class_name="Button") if b.control_id() == 1).click()
-        fim = time.monotonic() + 20
+        import win32con
         import win32gui
+        from pywinauto.keyboard import send_keys
+        time.sleep(2)
+        self.tela_inteira("windows-" + re.sub(r"\W", "", os.path.basename(caminho))[:20])
+        win32gui.SetForegroundWindow(jan[0].handle)
+        teclas = re.sub(r"([{}()+^%~\[\]])", r"{\1}", caminho)
+        if os.path.isdir(caminho):  # vai até a pasta pela barra de endereço e a escolhe
+            send_keys("%d", pause=0.1)
+            send_keys(teclas + "{ENTER}", with_spaces=True, pause=0.01)
+            time.sleep(2)
+            win32gui.PostMessage(jan[0].handle, win32con.WM_COMMAND, 1, 0)
+        else:  # o cursor já está no nome do arquivo
+            send_keys("^a" + teclas + "{ENTER}", with_spaces=True, pause=0.01)
+        fim = time.monotonic() + 20
         while win32gui.IsWindow(jan[0].handle) and win32gui.IsWindowVisible(jan[0].handle):
             assert time.monotonic() < fim, "a janela do Windows não fechou"
             time.sleep(0.3)
+
+    def _fechar_dialogos(self):
+        import win32con
+        import win32gui
+        from pywinauto import Desktop
+        for w in Desktop(backend="win32").windows(class_name="#32770", visible_only=True):
+            win32gui.PostMessage(w.handle, win32con.WM_CLOSE, 0, 0)
+        time.sleep(1)
 
     def tela_inteira(self, nome):
         from PIL import ImageGrab
@@ -128,13 +142,15 @@ class Computador:
         self.passos.append({"passo": nome, "ok": certo, "nota": str(nota), "segundos": round(time.monotonic() - inicio, 1)})
         print("OK   " if certo else "FALHA", nome, "|", nota, f"({self.passos[-1]['segundos']} s)", flush=True)
         try:  # não deixa um passo atrapalhar o próximo
+            if not certo:
+                self._fechar_dialogos()
             self.g.evaluate("document.querySelectorAll('dialog[open]').forEach(d => d.close())")
         except Exception:
             pass
 
     def livre(self):
         self.g.wait_for_timeout(300)
-        self.g.wait_for_function("!document.querySelector('#b-sair').disabled", timeout=90000)
+        self.g.wait_for_function("!document.querySelector('#b-sair').disabled", timeout=60000)
         self.g.wait_for_timeout(200)
 
     def ir(self, vista):
