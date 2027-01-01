@@ -38,7 +38,7 @@ def motores():
 def espera(c, prazo):
     """Espera o rascunho. Depois de 10 minutos parado o programa pede a senha, e o sócio tem de voltar direto ao Auto."""
     fim, senhas = time.monotonic() + prazo, 0
-    while not c.g.locator("#o-linhas .lin").count():
+    while not c.g.locator("#fo:not([hidden]) .lin").count():
         assert time.monotonic() < fim, c.texto("#o-det")
         if c.g.is_visible("#l-senha"):
             c.entrar(UM)
