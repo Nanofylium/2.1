@@ -91,13 +91,15 @@ def dia(t, hoje, titulo=""):
     if not m:
         return "", False
     escrito = m[3] or (re.findall(r"(?<!\d)20\d\d(?!\d)", titulo) or [""])[0]
-    for ano in ([int(escrito) + (2000 if len(escrito) == 2 else 0)] if escrito else [hoje.year, hoje.year - 1]):
+    lido = int(escrito) + (2000 if len(escrito) == 2 else 0) if escrito else 0
+    # um ano no futuro é leitura errada: vale a última vez que esse dia passou, e o sócio confere
+    for ano in ([lido] if lido and lido <= hoje.year else [hoje.year, hoje.year - 1]):
         try:
             d = date(ano, int(m[2]), int(m[1]))
         except ValueError:
             continue
         if date(2000, 1, 1) <= d <= hoje:
-            return d.isoformat(), bool(escrito) and (hoje - d).days < 400  # ano distante costuma ser leitura errada
+            return d.isoformat(), ano == lido and (hoje - d).days < 400  # ano distante costuma ser leitura errada
     return "", False
 
 

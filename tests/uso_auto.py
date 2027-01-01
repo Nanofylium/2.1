@@ -99,6 +99,7 @@ def auto(c, troca):
         seg = time.monotonic() - inicio
         g.wait_for_timeout(1500)
         g.screenshot(path=os.path.join(c.fotos, "50-rascunho.jpg"), type="jpeg", quality=80, full_page=True)
+        c.foto("rascunho")
         igual(motores(), 0)
         igual(c.saldo(), antes)  # o rascunho não mexe no caixa
         c.ir("auto")
@@ -109,6 +110,7 @@ def auto(c, troca):
 
     def compara():
         lido = [tuple(l.locator(f"[data-k={k}]").input_value() for k in ("tipo", "data", "valor", "quem")) for l in g.locator("#o-linhas .lin").all()]
+        print("PAPEL", " / ".join(g.locator("#o-linhas .lido").all_inner_texts()))
         print("LIDO", json.dumps(lido, ensure_ascii=False))
         print("TEXTO", c.texto("#o-falta"), "|", c.texto("#o-meses"))
         datas = [x[1] for x in lido if x[1]]
@@ -177,6 +179,9 @@ def auto(c, troca):
         espera(c, 900)
         g.wait_for_timeout(1500)
         g.screenshot(path=os.path.join(c.fotos, "60-caderno.jpg"), type="jpeg", quality=80, full_page=True)
+        c.foto("caderno")
+        g.evaluate("document.getElementById('o-saldos').scrollIntoView()")
+        c.foto("caderno-saldos")
         lido = [tuple(l.locator(f"[data-k={k}]").input_value() for k in ("tipo", "data", "valor", "quem")) for l in g.locator("#o-linhas .lin").all()]
         t = c.texto("#o-saldos")
         print("CADERNO", json.dumps(lido, ensure_ascii=False), "|", t)

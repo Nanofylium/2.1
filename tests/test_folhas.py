@@ -185,3 +185,14 @@ def test_saldos_escritos_no_papel():
     assert "faltam R$ 7,00" in F.saldos(r) and "965,30" in F.saldos(r)
     r["itens"].append(item("a", "2026-10-05", 200000, "Saldo inicial do caixa", tipo="entrada", inicial=True))
     assert "faltam R$ 7,00" in F.saldos(r) and F.saldo_inicial(r, []) is None
+
+
+@pytest.mark.parametrize("sem_data", ["primeira", "segunda"])
+def test_mesma_folha_com_as_datas_ilegiveis_em_uma_foto(sem_data):
+    r, limpa, ruim = rascunho("a", "b"), folha_a("a"), folha_a("b")
+    for x in limpa if sem_data == "primeira" else ruim:
+        x["data"] = ""
+    le(r, "a", *limpa)
+    le(r, "b", *ruim)
+    assert F.folha(r, "b")["estado"] == "repetida"
+    assert [(x["data"], x["valor"]) for x in r["itens"]] == [x[:2] for x in A]

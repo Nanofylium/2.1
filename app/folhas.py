@@ -51,14 +51,16 @@ def _duvida(x, campo):
 def _pares(velhos, novos):
     """Linhas de duas folhas que parecem a mesma: (velha, nova, campo diferente ou "")."""
     saida, livres = [], list(velhos)
-    for exato in (True, False):
+    for passo in ("igual", "sem data", "difere"):
         for n in novos:
             if any(p[1] is n for p in saida):
                 continue
             for v in livres:
                 dia, valor = v["data"] == n["data"], v["valor"] == n["valor"]
-                if v["tipo"] == n["tipo"] and (dia and valor and _parecido(v, n) > 0.5 if exato else dia != valor and _parecido(v, n) > 0.75):
-                    saida.append((v, n, "" if exato else "data" if valor else "valor"))
+                if passo == "sem data":  # uma das fotos não deixou ler a data
+                    dia = not dia and not (v["data"] and n["data"])
+                if v["tipo"] == n["tipo"] and (dia != valor and _parecido(v, n) > 0.75 if passo == "difere" else dia and valor and _parecido(v, n) > 0.5):
+                    saida.append((v, n, ("data" if valor else "valor") if passo == "difere" else ""))
                     livres.remove(v)
                     break
     return saida
@@ -125,6 +127,9 @@ def acrescentar(r, foto, lido):
         f.update(estado="repetida", de=mesma["foto"], guardadas=[p[1] for p in pares],
                  aviso=f"Parece a mesma folha da {numero(r, mesma['foto'])}. Contei cada linha uma vez só.")
         for v, n, campo in pares:
+            if n["data"] and not v["data"]:
+                v["data"] = n["data"]
+                _duvida(v, "data")
             if campo:  # as duas fotos não dizem o mesmo: quem escolhe é o sócio
                 v["outra"] = {"campo": campo, "valor": n[campo], "foto": foto}
                 _duvida(v, campo)

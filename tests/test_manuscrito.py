@@ -164,6 +164,7 @@ def test_centavos(t, v):
 def test_datas():
     assert M.dia("03/11/2026", HOJE) == ("2026-11-03", True) and M.dia("3-11-26", HOJE) == ("2026-11-03", True)
     assert M.dia("15/12", HOJE) == ("2026-12-15", False)
+    assert M.dia("15/12", HOJE, "dezembro 2028") == M.dia("15/12/28", HOJE) == ("2026-12-15", False)  # ano no futuro é leitura errada
     assert M.dia("31/02/2026", HOJE) == M.dia("05/01/2027", HOJE) == M.dia("ontem", HOJE) == ("", False)
 
 

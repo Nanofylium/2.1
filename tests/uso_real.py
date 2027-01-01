@@ -686,6 +686,7 @@ def socio2(c, troca):
 
     def relatorio():
         c.ir("relatorios")
+        g.wait_for_selector("#z-lista .rel")
         certo(f"Recebido de {UM}" in c.texto("#z-lista"), c.texto("#z-lista"))
         g.locator("#z-lista [data-z=pdf]").last.click()
         c.dialogo(D("recebido.pdf"))
