@@ -391,6 +391,8 @@ function pintaFolhas() {
       (f.foto.startsWith('ruim-') ? '' : b('ver', 'Ver')) + (f.estado === 'repetida' ? b('separar', 'São folhas diferentes') : '') +
       (['ruim', 'usada'].includes(f.estado) && !f.foto.startsWith('ruim-') ? b('girar', 'Girar') + b('reler', 'Ler de novo') : '') + b('tirar', 'Tirar foto') + '</span></div>';
   }).join('');
+  const s = RAS.inicial;
+  $('o-saldos').innerHTML = (RAS.saldos ? `<p class="rep" style="margin-top:14px">${esc(RAS.saldos)}</p>` : '') + (s ? `<div class="row"><p>O papel diz que havia ${R(s.valor)} no caixa em ${D(s.data)}, e o programa ainda não tem nenhuma entrada até esse dia.</p><span class="acoes"><button type="button" id="o-inicial">Lançar como saldo inicial</button></span></div>` : '');
   $('o-segue').hidden = !RAS.folhas.some(f => f.estado === 'fila');
 }
 function pintaLinhas() {
@@ -425,7 +427,7 @@ const paraGravar = () => RAS.itens.map(({texto, repetido, ...x}) => ({...x, obra
 async function guardaRascunho() {
   const vez = ++salvando, r = await api('auto_salvar', RAS.itens.map(({repetido, ...x}) => x), $('o-obra').value.trim());
   if (vez !== salvando || !RAS) return;
-  RAS.totais = r.totais;
+  Object.assign(RAS, {totais: r.totais, saldos: r.saldos, inicial: r.inicial});
   $('o-err2').textContent = '';
   if (RAS.itens.some((x, i) => x.repetido !== r.repetidos[i])) { RAS.itens.forEach((x, i) => { x.repetido = r.repetidos[i]; }); pintaLinhas(); } else pintaFolhas();
   $('o-fora').textContent = r.fora ? `${r.fora} ${r.fora === 1 ? 'linha ainda não entrou' : 'linhas ainda não entraram'} na conta: falta a data ou o valor.` : 'Já conta o que estava no caixa. Muda enquanto você corrige.';
@@ -483,6 +485,15 @@ $('b-auto').addEventListener('click', () => { location.hash = 'auto'; agir(async
 $('o-outra').addEventListener('click', () => $('o-fotos').click());
 $('o-segue').addEventListener('click', () => agir(async () => { parou = false; await guardaRascunho(); await api('auto_continuar'); RAS = null; await auto(); }, 'o-err'));
 let certeza = '';
+$('o-saldos').addEventListener('click', e => {
+  if (e.target.id !== 'o-inicial') return;
+  const s = RAS.inicial;
+  RAS.itens.unshift({foto: RAS.folhas.find(f => f.estado === 'lida').foto, escrito: 'saldo que o papel diz haver no caixa', tipo: 'entrada', data: s.data, valor: s.valor, quem: 'Saldo inicial do caixa', desc: '', obra: 'Saldo inicial', categoria: 'Outros', forma: FORMAS[0], duvidas: ['valor'], inicial: true});
+  RAS.itens.sort((a, b) => (a.data || '9999').localeCompare(b.data || '9999'));
+  RAS.inicial = null;
+  pintaLinhas();
+  guardaRascunho().catch(y => toast(y.message));
+});
 $('o-folhas').addEventListener('click', e => {
   const {h, o} = e.target.dataset;
   if (!o) return;

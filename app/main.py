@@ -212,7 +212,10 @@ class Api:
     def _pedido(self, r):
         """O que a tela precisa do rascunho."""
         return {"folhas": [{k: f.get(k, "") for k in ("foto", "nome", "estado", "aviso", "titulo")} for f in r["folhas"]], "obra": r["obra"],
-                "itens": folhas.repetidos(r, self._livro.lancamentos()), "totais": folhas.totais(r)}
+                "itens": folhas.repetidos(r, self._livro.lancamentos()), "totais": folhas.totais(r), **self._saldos(r)}
+
+    def _saldos(self, r):
+        return {"saldos": folhas.saldos(r), "inicial": folhas.saldo_inicial(r, self._livro.lancamentos())}
 
     @ponte
     def auto_estado(self):
@@ -411,7 +414,7 @@ class Api:
                 raise Erro("Não há rascunho para conferir.")
             r.update(itens=itens, obra=str(obra)[:200])
             try:
-                avisos = {"repetidos": [x["repetido"] for x in folhas.repetidos(r, self._livro.lancamentos())], "totais": folhas.totais(r)}
+                avisos = {"repetidos": [x["repetido"] for x in folhas.repetidos(r, self._livro.lancamentos())], "totais": folhas.totais(r), **self._saldos(r)}
             except (KeyError, TypeError, AttributeError):
                 raise Erro("Rascunho inválido.") from None
             self._guardar_rascunho(r)
@@ -436,7 +439,8 @@ class Api:
         ano, m = _ano_mes(mes)
         dados = relatorio.montar(self._com_rascunho(self._itens(itens, conferir=False)), ano, m)
         e = self._livro.dados_empresa()
-        pdf = relatorio.em_pdf(*dados, ano, m, e["razao"] or "AJ Serviços de Construção", e["cnpj"], [], ["RASCUNHO. As linhas com o selo \"rascunho\" foram lidas de um manuscrito e ainda não estão no caixa."], rascunho=True)
+        pdf = relatorio.em_pdf(*dados, ano, m, e["razao"] or "AJ Serviços de Construção", e["cnpj"], [], ["RASCUNHO. As linhas com o selo \"rascunho\" foram lidas de um manuscrito e ainda não estão no caixa.",
+                                                     *filter(None, [folhas.saldos({**(self._rascunho() or {"folhas": []}), "itens": itens})])], rascunho=True)
         c = self._dialogo(webview.FileDialog.SAVE, save_filename=f"rascunho-{mes}.pdf")
         if not c:
             return False

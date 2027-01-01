@@ -114,7 +114,7 @@ def _casar_notas(r):
 def acrescentar(r, foto, lido):
     """Põe no rascunho o que a IA leu em uma foto. As correções que o sócio já fez ficam como estão."""
     f, novos = folha(r, foto), lido["itens"]
-    f.update(estado="lida", aviso="", titulo=lido["titulo"], total=lido["total"])
+    f.update(estado="lida", aviso="", titulo=lido["titulo"], total=lido["total"], saldos=lido.get("saldos") or [])
     if not novos:
         f.update(estado="ruim", aviso="Não encontrei lançamentos nesta foto." + (" Ela está escura." if lido.get("escura") else "")
                  + " Se ela estiver deitada, clique em Girar. Se estiver cortada ou tremida, tire outra.")
@@ -195,6 +195,30 @@ def repetidos(r, lancamentos):
                 x["repetido"] = vistos.get(k, "")
             vistos.setdefault(k, f"Mesmo dia e valor de outra linha ({x['quem'] or x['escrito']}), da {numero(r, x['foto'])}.")
     return r["itens"]
+
+
+def saldo_inicial(r, lancamentos):
+    """O saldo mais antigo do papel, para oferecer como ponto de partida quando o caixa ainda não tem nada antes dele."""
+    s = min((s for f in r["folhas"] if f["estado"] == "lida" for s in f.get("saldos", []) if s["data"]), key=lambda s: s["data"], default=None)
+    antes = s and any(x["tipo"] == "entrada" and x["data"] <= s["data"] for x in [*lancamentos, *r["itens"]])
+    return s if s and not antes else None
+
+
+def saldos(r):
+    """Confere os saldos escritos no papel: o primeiro, mais o que entrou, menos o que saiu, tem de dar o último."""
+    s = sorted((s for f in r["folhas"] if f["estado"] == "lida" for s in f.get("saldos", []) if s["data"]), key=lambda s: s["data"])
+    if len(s) < 2 or s[0]["data"] == s[-1]["data"]:
+        return ""
+    de, ate = s[0], s[-1]
+    conta = lambda comeco: sum(x["valor"] * (1 if x["tipo"] == "entrada" else -1) for x in r["itens"] if x["data"] and comeco(x["data"]) and x["data"] <= ate["data"] and not x.get("inicial"))
+    # o papel não diz se o primeiro saldo é de antes ou de depois das compras daquele dia: valem os dois
+    com, sem = (de["valor"] + conta(f) for f in (lambda d: d >= de["data"], lambda d: d > de["data"]))
+    if ate["valor"] in (com, sem):
+        return ""
+    perto = min(com, sem, key=lambda v: abs(v - ate["valor"]))
+    falta = ate["valor"] - perto
+    return (f"O papel diz R$ {reais(de['valor'])} no caixa em {_dia(de['data'])} e R$ {reais(ate['valor'])} em {_dia(ate['data'])}. Pelas linhas, sobrariam R$ {reais(perto)}: "
+            f"{'faltam' if falta < 0 else 'sobram'} R$ {reais(abs(falta))} no papel. Pode haver um valor lido errado ou {'uma compra' if falta < 0 else 'uma entrada'} que não foi anotada.")
 
 
 def totais(r):

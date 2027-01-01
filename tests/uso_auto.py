@@ -26,6 +26,10 @@ PAPEL = [("entrada", "2026-07-03", "2.600,00", "Roberto"), ("compra", "2026-07-0
          ("entrada", "2026-12-09", "5.300,00", "Clinica Vida"), ("compra", "2026-12-12", "96,00", "Bar do Zé"),
          ("compra", "2026-12-15", "2.118,40", "Casa do Telhado")]
 
+# caderno em letra de forma: data no alto de cada parte, anotação em duas linhas e saldos do caixa que não fecham por R$ 12,00
+CADERNO = [("compra", "2026-09-07", "640,00", "Casa Verde"), ("compra", "2026-09-07", "1.375,00", "Gesseiro Ivo"), ("compra", "2026-09-09", "83,50", "Ferragem Lima"),
+           ("entrada", "2026-09-09", "2.900,00", "Mercado Bom Pre"), ("compra", "2026-09-09", "310,00", "Loca Mais")]
+
 
 def motores():
     return subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace").stdout.lower().count("llama-server.exe")
@@ -152,6 +156,20 @@ def auto(c, troca):
         c.foto("historico")
         return s
     p("Confirmar, com saldo e relatórios certos", confirma)
+
+    def caderno():
+        c.ir("auto")
+        g.set_input_files("#o-fotos", os.path.join(os.path.dirname(FOTOS[0]), "caderno.jpg"))
+        g.wait_for_selector("#o-linhas .lin", timeout=900000)
+        g.wait_for_timeout(1500)
+        g.screenshot(path=os.path.join(c.fotos, "60-caderno.jpg"), type="jpeg", quality=80, full_page=True)
+        lido = [tuple(l.locator(f"[data-k={k}]").input_value() for k in ("tipo", "data", "valor", "quem")) for l in g.locator("#o-linhas .lin").all()]
+        t = c.texto("#o-saldos")
+        print("CADERNO", json.dumps(lido, ensure_ascii=False), "|", t)
+        igual([x[:3] for x in lido], [x[:3] for x in CADERNO])
+        certo("3.214,80" in t and "3.694,30" in t and "12,00" in t, t)
+        return f"{sum(y[3].lower() in x[3].lower() for x, y in zip(lido, CADERNO))} de 5 nomes certos. {t}"
+    p("Ler um caderno com saldos e avisar que a conta não fecha", caderno)
 
 
 if __name__ == "__main__":

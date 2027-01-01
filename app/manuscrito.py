@@ -42,8 +42,9 @@ MESES = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "ag
 
 _T = {"type": "string"}
 CAMPOS = ("secao", "escrito", "data", "tipo", "quem", "descricao", "obra", "categoria", "forma", "valor")
-ESQUEMA = {"type": "object", "required": ["folha", "titulo", "lancamentos", "total"], "properties": {
-    "folha": {"enum": ["manuscrito", "nota", "outro"]}, "titulo": _T, "total": _T, "lancamentos": {"type": "array", "items": {
+ESQUEMA = {"type": "object", "required": ["folha", "titulo", "lancamentos", "total", "saldos"], "properties": {
+    "folha": {"enum": ["manuscrito", "nota", "outro"]}, "titulo": _T, "total": _T,
+    "saldos": {"type": "array", "items": {"type": "object", "required": ["data", "valor"], "properties": {"data": _T, "valor": _T}}}, "lancamentos": {"type": "array", "items": {
     "type": "object", "required": list(CAMPOS), "properties": {
         **{c: _T for c in CAMPOS}, "tipo": {"enum": ["entrada", "compra", "incerto"]},
         "categoria": {"enum": [*CATEGORIAS, ""]}, "forma": {"enum": [*FORMAS, ""]}}}}}}
@@ -51,19 +52,20 @@ PEDIDO = """A foto mostra um manuscrito com o controle de dinheiro de uma pequen
 A folha pode estar desarrumada: partes em lugares diferentes, duas colunas, setas, anotações na margem ou tortas. Procure na folha inteira e leia uma parte de cada vez.
 Em folha, diga o que a foto mostra: "manuscrito"; "nota" para nota fiscal ou cupom impresso; "outro" para o que não tem relação com dinheiro. Em "nota" e "outro", deixe lancamentos vazio.
 Em total, copie o total geral, se estiver escrito no fim. Senão, deixe vazio.
+Em saldos, ponha cada valor que o papel diz haver no caixa em uma data, como "valor no caixa" ou "saldo". Saldo não é lançamento.
 Em titulo, copie o título geral da folha, como o mês e o ano. Se não houver, deixe vazio.
-Em lancamentos, ponha cada anotação que tem um valor, uma vez só. Não invente, não some e não pule nenhuma. Títulos e totais não são lançamentos.
+Em lancamentos, ponha cada compra, pagamento ou recebimento, uma vez só. Uma anotação pode ocupar várias linhas do papel: junte tudo até o valor dela. Não invente, não some e não pule nenhuma. Títulos e totais não são lançamentos.
 Se a primeira ou a última anotação estiver pela metade, porque continua em outra folha, copie a parte que aparece.
-- secao: o título da parte da folha em que a anotação está, como o mês ou a obra. Se não houver, deixe vazio.
-- escrito: a linha inteira, exatamente como está no papel.
-- data: dia/mês/ano. Se o mês ou o ano só aparece no título da parte ou da folha, use o de lá. Se houver aspas ou "idem" no lugar da data, repita a de cima. Se não der para saber, deixe vazio.
+- secao: o título da parte da folha em que a anotação está, como a data, o mês ou a obra. Se não houver, deixe vazio.
+- escrito: a anotação inteira, exatamente como está no papel.
+- data: dia/mês/ano. Se a data, o mês ou o ano só aparece no título da parte ou da folha, use o de lá. Se houver aspas ou "idem" no lugar da data, repita a de cima. Se não der para saber, deixe vazio.
 - tipo: "entrada" para dinheiro que a empresa recebeu; "compra" para dinheiro que saiu; "incerto" se não der para saber.
 - quem: a pessoa, loja ou empresa que pagou ou recebeu.
 - descricao: o que foi comprado ou o motivo.
 - obra: a obra ou o serviço, se estiver escrito na linha ou no título da parte. Senão, vazio.
 - categoria: o tipo de gasto, só para compra. Senão, vazio.
 - forma: como foi pago, se estiver escrito. Senão, vazio.
-- valor: o número exatamente como está escrito."""
+- valor: o número exatamente como está escrito. O cifrão pode encostar no número: não o confunda com um algarismo. Se a borda da foto cortar o valor, copie só o que aparece."""
 
 
 # ---------- o que a IA escreveu vira rascunho ----------
@@ -127,13 +129,17 @@ def rascunho(lidos, certezas, foto, hoje, titulo="", herdado=""):
             continue
         if not re.search(r"\d", t["valor"]) and (not t["escrito"] or _plano(t["escrito"]) in (_plano(titulo), _plano(t["secao"]))):
             continue  # a IA às vezes repete o título como se fosse uma linha
+        if not re.search(r"\d", t["data"]):  # a data pode estar só no alto da parte
+            t["data"] = (re.findall(r"(?<!\d)\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*(?:20)?\d\d(?!\d)", t["secao"]) or [t["data"]])[0]
         valor, (data, certa) = centavos(t["valor"]), dia(t["data"], hoje, f"{t['secao']} {titulo} {herdado}")
         duvidas = {c for c, p in certeza.items() if p < CERTEZA}
         # o valor e o dia têm de aparecer na cópia da linha; se não aparecem, uma das duas leituras está errada
         so = lambda v: re.sub(r"\D", "", v)
         if not valor or not re.fullmatch(r"(?i)\s*(r?\$)?\s*[\d.,]+(\s*reais)?\s*", t["valor"]) or so(t["valor"]) not in so(t["escrito"]):
             duvidas.add("valor")
-        if not certa or not re.search(r"(?<!\d)0?%d(?!\d)" % int(data[8:]), t["escrito"]):
+        if re.search(r"\.\d{1,2}$|[.,]$", t["valor"]):
+            duvidas.add("valor")  # "1.00" tanto é um real quanto 1.000 cortado pela borda
+        if not certa or not re.search(r"(?<!\d)0?%d(?!\d)" % int(data[8:]), t["escrito"] + " " + t["secao"] + " " + titulo):
             duvidas.add("data")
         tipo = t["tipo"] if t["tipo"] in ("entrada", "compra") else "compra"
         if t["tipo"] not in ("entrada", "compra"):
@@ -332,7 +338,7 @@ class IA:
         registro = open(os.path.join(self.pasta, "motor.log"), "wb")
         try:
             self._proc = subprocess.Popen(
-                [_motor(self.pasta), "-m", modelo, "--mmproj", olhos, "-c", "8192", "-np", "1", "-t", str(max(2, min(8, (os.cpu_count() or 4) // 2 if (os.cpu_count() or 4) > 4 else os.cpu_count() or 4))),
+                [_motor(self.pasta), "-m", modelo, "--mmproj", olhos, "-c", "12288", "-np", "1", "-t", str(max(2, min(8, (os.cpu_count() or 4) // 2 if (os.cpu_count() or 4) > 4 else os.cpu_count() or 4))),
                  "--host", "127.0.0.1", "--port", str(porta), "--jinja", "--no-webui", "--cache-ram", "0"],
                 stdin=subprocess.DEVNULL, stdout=registro, stderr=subprocess.STDOUT, env={**os.environ, "LLAMA_API_KEY": chave},
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
@@ -385,4 +391,5 @@ class IA:
             for x in itens:
                 if x["data"][:4] not in x["escrito"] and "data" not in x["duvidas"]:
                     x["duvidas"] = sorted([*x["duvidas"], "data"])
-        return {"folha": lido.get("folha") or "manuscrito", "titulo": titulo[:100], "total": centavos(lido.get("total")), "itens": itens}
+        return {"folha": lido.get("folha") or "manuscrito", "titulo": titulo[:100], "total": centavos(lido.get("total")),
+                "saldos": [{"data": dia(x["data"], date.today(), titulo)[0], "valor": centavos(x["valor"])} for x in lido.get("saldos") or [] if centavos(x["valor"])], "itens": itens}

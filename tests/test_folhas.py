@@ -173,3 +173,15 @@ def test_programa_fechado_no_meio_continua(api, monkeypatch):  # noqa: F811
     certo(api.auto_continuar())
     espera(api)
     assert len(certo(api.auto_rascunho())["itens"]) == 3
+
+
+def test_saldos_escritos_no_papel():
+    r = rascunho("a")
+    F.acrescentar(r, "a", {"itens": folha_a("a"), "titulo": "", "total": 0, "saldos": [{"data": "2026-10-05", "valor": 200000}, {"data": "2026-10-20", "valor": 96530}]})
+    assert F.saldos(r) == "" and F.saldo_inicial(r, [])["valor"] == 200000  # 2.000,00 menos as três compras
+    r["folhas"][0]["saldos"][1]["valor"] = 138530  # o saldo já sem a compra do primeiro dia também vale
+    assert F.saldos(r) == ""
+    r["folhas"][0]["saldos"][1]["valor"] = 95830
+    assert "faltam R$ 7,00" in F.saldos(r) and "965,30" in F.saldos(r)
+    r["itens"].append(item("a", "2026-10-05", 200000, "Saldo inicial do caixa", tipo="entrada", inicial=True))
+    assert "faltam R$ 7,00" in F.saldos(r) and F.saldo_inicial(r, []) is None

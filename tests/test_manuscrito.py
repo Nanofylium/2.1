@@ -208,3 +208,11 @@ def test_folha_desarrumada_usa_o_titulo_de_cada_parte():
                        linha(secao="Setembro 2026", escrito="12 cal 30,00", data="12", valor="30,00")], [], "f", HOJE, "Caixa")
     assert (x["data"], y["data"]) == ("2026-10-05", "2026-09-12") and "data" not in x["duvidas"] + y["duvidas"]
     assert em_ordem([x, y]) == [y, x] and y["escrito"] == "Setembro 2026: 12 cal 30,00"
+
+
+def test_data_no_alto_da_parte_e_valor_cortado_na_borda():
+    a, b, c = M.rascunho([linha(secao="DATA 18-11-26", escrito="DEPOSITO SOL DUAS LATAS VALOR R$ 48,00", quem="Depósito Sol", descricao="latas", valor="R$ 48,00"),
+                          linha(secao="DATA 19-11-26", escrito="JOSE R$ 1.00", data="19/11/2026", quem="José", descricao="diária", valor="1.00"),
+                          linha(secao="DATA 19-11-26", escrito="ANA 2.650", data="19/11/2026", quem="Ana", descricao="grade", valor="2.650")], [], "f", HOJE)
+    assert (a["data"], a["valor"], a["duvidas"]) == ("2026-11-18", 4800, [])
+    assert b["duvidas"] == ["valor"] and (c["valor"], c["duvidas"]) == (265000, [])

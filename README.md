@@ -47,6 +47,9 @@ Escolha todas juntas, até 30, em qualquer ordem. Cada linha mostra de qual foto
 | Folha sem o mês no título | Usa o título da foto anterior e pede para conferir |
 | Foto que não abre, sem lançamentos ou com linhas demais | Avisa e continua com as outras. Dá para girar, ler de novo ou tirar |
 | Total escrito na folha | Compara com a soma e avisa se não bater |
+| Saldo do caixa escrito na folha | Não vira lançamento. Confere se o primeiro saldo, menos as compras e mais as entradas, dá o último, e mostra a diferença. Se o caixa estiver vazio, oferece lançar o primeiro como saldo inicial |
+| Data só no alto de cada parte, ou anotação em várias linhas do papel | Usa a data da parte e junta a anotação até o valor |
+| Valor cortado pela borda da foto | Pede para conferir quando o número fica ambíguo |
 | Foto esquecida | Entra depois em **Acrescentar fotos**, sem perder as correções |
 | Foto que já foi usada em lançamentos gravados | Avisa e não lê de novo |
 | Programa fechado ou leitura cancelada | Continua da foto em que parou |
