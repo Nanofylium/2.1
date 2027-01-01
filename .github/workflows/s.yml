@@ -1,0 +1,27 @@
+name: Sonda
+on: {push: {}}
+permissions: {contents: read}
+jobs:
+  ver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          cat > a.py <<'X'
+          import json,urllib.request as r
+          def j(u): return json.loads(r.urlopen(r.Request(u,headers={"User-Agent":"x"}),timeout=40).read())
+          for q in ("Qwen3.5-2B-GGUF","Qwen3.5-4B-GGUF","Qwen3.5-9B-GGUF","Qwen3.6 GGUF 4B","Qwen3-VL-4B-Instruct-GGUF","Qwen3-VL-8B-Instruct-GGUF","Ministral-3-8B-Instruct GGUF","Ministral-3-3B-Instruct GGUF","gemma-4-E4B-it-GGUF","gemma-4-E2B-it-GGUF","GLM-OCR-GGUF","PaddleOCR-VL-1.8 GGUF","PaddleOCR-VL GGUF","DharmaOCR","handwriting portuguese","MiniCPM-V GGUF","LightOnOCR GGUF"):
+              try:
+                  for m in j("https://huggingface.co/api/models?sort=downloads&direction=-1&limit=4&search="+q.replace(" ","%20")):
+                      print(q,"|",m["id"],m.get("downloads"),[t for t in m.get("tags",[]) if t.startswith("license:")],m.get("createdAt","")[:10])
+              except Exception as e: print(q,e)
+          for m in ("unsloth/Qwen3.5-4B-GGUF","unsloth/gemma-4-E4B-it-GGUF","ggml-org/GLM-OCR-GGUF"):
+              try: print(m,[(x["path"],x["size"]//10**6) for x in j(f"https://huggingface.co/api/models/{m}/tree/main")])
+              except Exception as e: print(m,e)
+          d=j("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"); print(d["tag_name"],[(a["name"],a["size"]//10**6) for a in d["assets"] if "ubuntu" in a["name"] or "win" in a["name"]])
+          X
+          python3 a.py
+      - run: |
+          time curl -sL -o b.zip https://zenodo.org/records/11637681/files/bressay.zip
+          ls -la b.zip; unzip -l b.zip | awk '{print $4}' | sed 's#[^/]*$##' | sort | uniq -c | sort -rn | head -30
+          unzip -l b.zip | grep -i "txt\|md\|json" | head -30; unzip -l b.zip | shuf -n 12 --random-source=<(yes)
