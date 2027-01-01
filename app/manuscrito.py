@@ -42,17 +42,21 @@ MESES = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "ag
 
 _T = {"type": "string"}
 CAMPOS = ("secao", "escrito", "data", "tipo", "quem", "descricao", "obra", "categoria", "forma", "valor")
-ESQUEMA = {"type": "object", "required": ["titulo", "lancamentos"], "properties": {"titulo": _T, "lancamentos": {"type": "array", "items": {
+ESQUEMA = {"type": "object", "required": ["folha", "titulo", "lancamentos", "total"], "properties": {
+    "folha": {"enum": ["manuscrito", "nota", "outro"]}, "titulo": _T, "total": _T, "lancamentos": {"type": "array", "items": {
     "type": "object", "required": list(CAMPOS), "properties": {
         **{c: _T for c in CAMPOS}, "tipo": {"enum": ["entrada", "compra", "incerto"]},
         "categoria": {"enum": [*CATEGORIAS, ""]}, "forma": {"enum": [*FORMAS, ""]}}}}}}
 PEDIDO = """A foto mostra um manuscrito com o controle de dinheiro de uma pequena empresa de construção, em português do Brasil.
 A folha pode estar desarrumada: partes em lugares diferentes, duas colunas, setas, anotações na margem ou tortas. Procure na folha inteira e leia uma parte de cada vez.
+Em folha, diga o que a foto mostra: "manuscrito"; "nota" para nota fiscal ou cupom impresso; "outro" para o que não tem relação com dinheiro. Em "nota" e "outro", deixe lancamentos vazio.
+Em total, copie o total geral, se estiver escrito no fim. Senão, deixe vazio.
 Em titulo, copie o título geral da folha, como o mês e o ano. Se não houver, deixe vazio.
 Em lancamentos, ponha cada anotação que tem um valor, uma vez só. Não invente, não some e não pule nenhuma. Títulos e totais não são lançamentos.
+Se a primeira ou a última anotação estiver pela metade, porque continua em outra folha, copie a parte que aparece.
 - secao: o título da parte da folha em que a anotação está, como o mês ou a obra. Se não houver, deixe vazio.
 - escrito: a linha inteira, exatamente como está no papel.
-- data: dia/mês/ano. Se o mês ou o ano só aparece no título da parte ou da folha, use o de lá. Se não der para saber, deixe vazio.
+- data: dia/mês/ano. Se o mês ou o ano só aparece no título da parte ou da folha, use o de lá. Se houver aspas ou "idem" no lugar da data, repita a de cima. Se não der para saber, deixe vazio.
 - tipo: "entrada" para dinheiro que a empresa recebeu; "compra" para dinheiro que saiu; "incerto" se não der para saber.
 - quem: a pessoa, loja ou empresa que pagou ou recebeu.
 - descricao: o que foi comprado ou o motivo.
@@ -113,7 +117,7 @@ def _plano(t):
     return "".join(c for c in unicodedata.normalize("NFD", t.casefold()) if unicodedata.category(c) != "Mn")
 
 
-def rascunho(lidos, certezas, foto, hoje, titulo=""):
+def rascunho(lidos, certezas, foto, hoje, titulo="", herdado=""):
     """Lançamentos prontos para conferir. `duvidas` lista os campos que o sócio precisa olhar."""
     saida = []
     for i, x in enumerate(lidos):
@@ -123,11 +127,11 @@ def rascunho(lidos, certezas, foto, hoje, titulo=""):
             continue
         if not re.search(r"\d", t["valor"]) and (not t["escrito"] or _plano(t["escrito"]) in (_plano(titulo), _plano(t["secao"]))):
             continue  # a IA às vezes repete o título como se fosse uma linha
-        valor, (data, certa) = centavos(t["valor"]), dia(t["data"], hoje, t["secao"] + " " + titulo)
+        valor, (data, certa) = centavos(t["valor"]), dia(t["data"], hoje, f"{t['secao']} {titulo} {herdado}")
         duvidas = {c for c, p in certeza.items() if p < CERTEZA}
         # o valor e o dia têm de aparecer na cópia da linha; se não aparecem, uma das duas leituras está errada
         so = lambda v: re.sub(r"\D", "", v)
-        if not valor or so(t["valor"]) not in so(t["escrito"]) or "mil" in t["valor"].lower():
+        if not valor or not re.fullmatch(r"(?i)\s*(r?\$)?\s*[\d.,]+(\s*reais)?\s*", t["valor"]) or so(t["valor"]) not in so(t["escrito"]):
             duvidas.add("valor")
         if not certa or not re.search(r"(?<!\d)0?%d(?!\d)" % int(data[8:]), t["escrito"]):
             duvidas.add("data")
@@ -143,28 +147,8 @@ def rascunho(lidos, certezas, foto, hoje, titulo=""):
         saida.append({"foto": foto, "escrito": (parte + t["escrito"])[:300], "tipo": tipo, "data": data, "valor": valor, "quem": t["quem"], "desc": t["descricao"],
                       "obra": t["obra"] or (t["descricao"] if tipo == "entrada" else ""), "categoria": t["categoria"] if t["categoria"] in CATEGORIAS else "Outros",
                       "forma": t["forma"] if t["forma"] in FORMAS else SEM_FORMA,
-                      "duvidas": sorted({nomes.get(d, d) for d in duvidas} & {"valor", "data", "tipo", "quem", "desc"})})
+                      "duvidas": sorted({nomes.get(d, d) for d in duvidas} & {"valor", "data", "tipo", "quem", "desc"}), "parte": t["secao"], "pos": i})
     return saida
-
-
-def em_ordem(itens):
-    """Ordem de data. Linha sem data fica logo depois da que vinha antes dela no papel."""
-    chave, ultima = [], ""
-    for i, x in enumerate(itens):
-        ultima = x["data"] or ultima
-        chave.append((ultima, i))
-    return [itens[i] for _, i in sorted(chave)]
-
-
-def repetidos(itens, lancamentos):
-    """Marca a linha que parece já estar no caixa ou aparece duas vezes."""
-    vistos = {(x["tipo"], x["data"], x["atual"]): f"Parece o lançamento {x['num']}, que já está no caixa." for x in lancamentos if x["tipo"] in ("entrada", "compra")}
-    for x in itens:
-        k = (x["tipo"], x["data"], x["valor"])
-        x["repetido"] = vistos.get(k, "") if x["valor"] and x["data"] else ""
-        if x["valor"] and x["data"]:
-            vistos.setdefault(k, "Há outra linha com o mesmo dia e valor.")
-    return itens
 
 
 # ---------- a IA ----------
@@ -210,13 +194,17 @@ def memoria():
         return 0
 
 
+class FotoRuim(Erro):
+    """O problema é desta foto. As outras continuam."""
+
+
 class IA:
     def __init__(self, pasta):
         self.pasta = os.path.join(pasta, "ia")
         self._trava = threading.Lock()
         self._parar = threading.Event()
         self._fio = self._proc = None
-        self.etapa, self.erro, self.feito, self.total, self.foto = "", "", 0, 0, (0, 0)
+        self.etapa, self.erro, self.feito, self.total, self.foto, self.inicio = "", "", 0, 0, (0, 0), 0
 
     def _caminho(self, a):
         return os.path.join(self.pasta, a["nome"])
@@ -226,7 +214,7 @@ class IA:
         return all(os.path.exists(self._caminho(a)) and os.path.getsize(self._caminho(a)) == a["tamanho"] for a in MODELO["arquivos"])
 
     def estado(self):
-        return {"pronta": self.pronta(), "etapa": self.etapa, "erro": self.erro, "feito": self.feito, "foto": self.foto,
+        return {"pronta": self.pronta(), "etapa": self.etapa, "erro": self.erro, "feito": self.feito, "foto": self.foto, "segundos": round(time.time() - self.inicio) if self.inicio else 0,
                 "total": self.total or sum(a["tamanho"] for a in MODELO["arquivos"]), "modelo": MODELO["nome"]}
 
     def _comecar(self, etapa, f, *a):
@@ -310,7 +298,7 @@ class IA:
 
     # ---------- ler ----------
     def ler(self, fotos, pronto):
-        """fotos: [(hash, jpeg)]. Chama pronto(itens) no fim, com tudo em ordem de data."""
+        """fotos: [(código, jpeg)]. Chama pronto(código, lido, erro) depois de cada uma, para nada se perder se o programa fechar."""
         if not self.pronta():
             raise Erro("Baixe a IA antes de ler o manuscrito.")
         if 0 < memoria() < MEMORIA:
@@ -318,19 +306,22 @@ class IA:
         self._comecar("lendo", self._ler, fotos, pronto)
 
     def _ler(self, fotos, pronto):
-        itens = []
+        self.foto, self.inicio, titulo = (0, len(fotos)), time.time(), ""
         porta, chave = self._ligar()
         try:
             for n, (h, jpeg) in enumerate(fotos, 1):
                 self.foto = (n, len(fotos))
-                itens += self._uma(porta, chave, h, jpeg)
+                lido, erro = None, ""
+                try:
+                    lido = self._uma(porta, chave, h, jpeg, titulo)
+                    titulo = lido["titulo"] or titulo
+                except FotoRuim as e:
+                    erro = str(e)
+                if self._parar.is_set():
+                    raise Erro("Leitura cancelada. As fotos que já foram lidas continuam no rascunho.")
+                pronto(h, lido, erro)
         finally:
             self._desligar()
-        if self._parar.is_set():
-            raise Erro("Leitura cancelada.")
-        if not itens:
-            raise Erro("A IA não encontrou lançamentos nesta foto. Tente outra foto, de cima, com boa luz e a folha inteira.")
-        pronto(em_ordem(itens))
 
     def _ligar(self):
         with socket.socket() as s:
@@ -368,7 +359,7 @@ class IA:
             p.kill()
             p.wait(10)
 
-    def _uma(self, porta, chave, h, jpeg):
+    def _uma(self, porta, chave, h, jpeg, anterior=""):
         corpo = {"messages": [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}, {"type": "text", "text": PEDIDO}]}],
             "temperature": 0, "max_tokens": 5000, "logprobs": True, "top_logprobs": 1, "chat_template_kwargs": {"enable_thinking": False},
@@ -384,6 +375,14 @@ class IA:
             logging.exception("leitura do manuscrito")
             raise Erro("A IA parou no meio da leitura. Feche outros programas e tente de novo.") from None
         if e.get("finish_reason") == "length":
-            raise Erro("A folha tem linhas demais para uma foto só. Fotografe em partes.")
+            raise FotoRuim("A folha tem linhas demais para uma foto só. Fotografe em partes.")
         lido = json.loads(e["message"]["content"])
-        return rascunho(lido["lancamentos"], _certezas((e.get("logprobs") or {}).get("content") or []), h, date.today(), lido.get("titulo") or "")
+        titulo = lido.get("titulo") or ""
+        # folha sem título costuma continuar a anterior: o mês e o ano vêm de lá, e o sócio confere
+        herdado = anterior if not re.search("|".join(k[:3] for k in MESES) + r"|20\d\d", _plano(titulo)) else ""
+        itens = rascunho(lido["lancamentos"], _certezas((e.get("logprobs") or {}).get("content") or []), h, date.today(), titulo, herdado)
+        if herdado:
+            for x in itens:
+                if x["data"][:4] not in x["escrito"] and "data" not in x["duvidas"]:
+                    x["duvidas"] = sorted([*x["duvidas"], "data"])
+        return {"folha": lido.get("folha") or "manuscrito", "titulo": titulo[:100], "total": centavos(lido.get("total")), "itens": itens}

@@ -267,11 +267,42 @@ def abrir_registro(corpo, assinatura):
     return r
 
 
+class _Linhas(list):
+    """Resultado de uma consulta, já lido por inteiro."""
+    def fetchall(self):
+        return list(self)
+
+    def fetchone(self):
+        return self[0] if self else None
+
+
+class _Banco:
+    """Uma conexão para as várias partes do programa. Cada consulta começa e termina com a trava, senão uma estraga a leitura da outra."""
+    def __init__(self, caminho, trava):
+        self._c, self._trava = sqlite3.connect(caminho, check_same_thread=False, isolation_level=None), trava
+
+    def execute(self, sql, valores=()):
+        with self._trava:
+            return _Linhas(self._c.execute(sql, valores).fetchall())
+
+    def executemany(self, sql, linhas):
+        with self._trava:
+            self._c.executemany(sql, linhas)
+
+    def executescript(self, sql):
+        with self._trava:
+            self._c.executescript(sql)
+
+    def close(self):
+        with self._trava:
+            self._c.close()
+
+
 class Livro:
     def __init__(self, caminho):
         os.makedirs(os.path.dirname(os.path.abspath(caminho)), exist_ok=True)
         self.trava = threading.RLock()
-        self.db = sqlite3.connect(caminho, check_same_thread=False, isolation_level=None)
+        self.db = _Banco(caminho, self.trava)
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.executescript(ESQUEMA)
         self.chave = None
@@ -417,7 +448,7 @@ class Livro:
         """Entradas e compras já conferidas, todas ou nenhuma."""
         with self.trava, self._transacao():
             for tipo, d in itens:
-                if tipo not in ("entrada", "compra") or d["data"] > date.today().isoformat() or (d.get("manuscrito") and self.foto(d["manuscrito"]) is None):
+                if tipo not in ("entrada", "compra") or d["data"] > date.today().isoformat() or any(d.get(k) and self.foto(d[k]) is None for k in ("manuscrito", "nota")):
                     raise Erro("Registro inválido.")
                 self._acrescentar(tipo, d)
 
@@ -509,7 +540,8 @@ class Livro:
                 n, h = topo.split(":")
                 if pos.get(ch[5:], (0, "", None))[0] < int(n):
                     falhas.append("Os registros mais recentes de uma das correntes foram apagados.")
-            for h, dados in self.db.execute("SELECT hash,dados FROM fotos"):
+            for (h,) in self.db.execute("SELECT hash FROM fotos"):
+                dados = self.foto(h)
                 if _sha(dados) != h:
                     falhas.append("Uma foto de nota ou um relatório foi alterado.")
             return falhas

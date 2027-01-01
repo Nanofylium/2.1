@@ -11,7 +11,7 @@ ia = M.IA("d"); porta, chave = ia._ligar()
 sem = lambda t: M._plano(t)
 g = json.load(open("t/gab.json")); tot = dict.fromkeys(("linhas", "achadas", "valor", "data", "tipo", "quem"), 0); calado = avisado = 0; letras = []; T = []
 def ler(img, esc):
-    s = io.BytesIO(); im = Image.open(img); im.thumbnail((int(im.width * esc), 9999)); im.save(s, "JPEG", quality=88); t = time.time(); r = ia._uma(porta, chave, "f", s.getvalue()); return r, time.time() - t
+    s = io.BytesIO(); im = Image.open(img); im.thumbnail((int(im.width * esc), 9999)); im.save(s, "JPEG", quality=88); t = time.time(); r = ia._uma(porta, chave, "f", s.getvalue()); print("FOLHA", img, r["folha"], "|", r["titulo"], "|", r["total"], len(r["itens"])); return r["itens"], time.time() - t
 M.date = type("D", (date,), {"today": classmethod(lambda c: date(2027, 1, 1))})
 ns = [n for n in g if n.startswith("nota")] if parte == "a" else [n for n in g if not n.startswith("nota")]
 for n in ns:
@@ -36,5 +36,11 @@ for n in ns:
             if not v: avisado += k in x["duvidas"]; calado += k not in x["duvidas"]
         y = r2[i] if i < len(r2) else None
         if not all(q.values()) or x["duvidas"] or not l[0]: print(n, i, [k for k in q if not q[k]], "DUV", x["duvidas"], "|", x["escrito"], "| certo:", l[1], l[2] / 100, l[3], "|| 2a:", y and (y["data"], y["valor"] / 100), flush=True)
+if parte == "c":
+    from PIL import ImageDraw, ImageFont
+    im = Image.new("RGB", (900, 1300), "white"); d = ImageDraw.Draw(im); f = ImageFont.load_default(36)
+    for i, l in enumerate(["DEPOSITO EXEMPLO LTDA", "CNPJ 11.222.333/0001-81", "CUPOM FISCAL ELETRONICO", "Emissao 05/10/2026 10:32", "1 AREIA MEDIA M3 2 UN X 150,00  300,00", "2 CIMENTO 50KG 3 UN X 40,00  120,00", "VALOR TOTAL R$ 420,00", "FORMA DE PAGAMENTO PIX"]): d.text((40, 60 + 90 * i), l, fill="black", font=f)
+    im.save("t/cupom.jpg"); Image.effect_noise((1200, 900), 40).convert("RGB").save("t/parede.jpg")
+    for n in ("cupom", "parede"): print(ler(f"t/{n}.jpg", 1))
 ia._desligar()
 print("NOTAS", repo, parte, tot, "erros avisados", avisado, "calados", calado, "letras perdidas", round(sum(letras) / max(1, len(letras)), 3), "s", T)

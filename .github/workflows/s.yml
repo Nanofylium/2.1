@@ -5,19 +5,11 @@ jobs:
   mede:
     strategy:
       fail-fast: false
-      matrix:
-        m:
-          - openbmb/MiniCPM-V-4.7-1B-gguf Q4_K_M mmproj 1 t
-          - openbmb/MiniCPM-V-4.7-1B-gguf Q4_K_M mmproj 1 u
-          - unsloth/Qwen3.5-4B-GGUF Q4_K_M.gguf mmproj-F16 1 t
-          - unsloth/Qwen3.5-4B-GGUF Q4_K_M.gguf mmproj-F16 1 u
-          - unsloth/Qwen3.5-4B-GGUF Q4_K_M.gguf mmproj-F16 0.75 t
+      matrix: {parte: [a, b, c]}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: {name: t, path: t, run-id: 53178369689, github-token: "${{ github.token }}"}
-      - uses: actions/download-artifact@v4
-        with: {name: t, path: u, run-id: 53179618554, github-token: "${{ github.token }}"}
-      - run: pip install -q pillow cryptography && python3 -u mede3.py ${{ matrix.m }}
+        with: {name: t, path: t, run-id: "${{ matrix.parte == 'c' && '53179618554' || '53178369689' }}", github-token: "${{ github.token }}"}
+      - run: pip install -q pillow cryptography && python3 -u mede2.py unsloth/Qwen3.5-4B-GGUF Qwen3.5-4B-Q4_K_M.gguf mmproj-F16.gguf ${{ matrix.parte }}
