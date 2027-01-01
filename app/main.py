@@ -303,7 +303,7 @@ class Api:
         ano, m = _ano_mes(mes)
         dados = relatorio.montar(self._com_rascunho(self._itens(itens, conferir=False)), ano, m)
         e = self._livro.dados_empresa()
-        pdf = relatorio.em_pdf(*dados, ano, m, e["razao"] or "AJ Serviços de Construção", e["cnpj"], [], ["RASCUNHO. As linhas com o selo \"rascunho\" foram lidas de um manuscrito e ainda não estão no caixa."])
+        pdf = relatorio.em_pdf(*dados, ano, m, e["razao"] or "AJ Serviços de Construção", e["cnpj"], [], ["RASCUNHO. As linhas com o selo \"rascunho\" foram lidas de um manuscrito e ainda não estão no caixa."], rascunho=True)
         c = self._dialogo(webview.FileDialog.SAVE, save_filename=f"rascunho-{mes}.pdf")
         if not c:
             return False
@@ -506,7 +506,7 @@ class Api:
             if not a:
                 saida.append(f"{s['nome']}: ainda não assinou.")
                 continue
-            quando = datetime.fromisoformat(a["em"]).astimezone(relatorio.BRASILIA).strftime("%d/%m/%Y às %H:%M")
+            quando = datetime.fromisoformat(a["em"]).astimezone(relatorio.BRASILIA).strftime("%d/%m/%Y às %H:%M:%S")
             texto = "de acordo" if a["acordo"] else f"com ressalva: {a['motivo']}"
             saida.append(f"{s['nome']}: {texto}. Assinado em {quando}. Código do sócio {a['codigo']}, registro {a['hash'][:16]}." + ("" if a["vale"] else " O mês mudou depois desta assinatura."))
         return saida

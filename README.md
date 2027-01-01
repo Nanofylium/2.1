@@ -14,6 +14,7 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 - **Análise automática:** a cada lançamento, procura obra que gastou mais do que recebeu, mês acima do normal, caixa perto de acabar, compras sem nota e limites legais, e põe na frente o gráfico que explica. São regras e contas fixas, não um modelo que conversa. Só lê, nunca altera registros, e dá o mesmo resultado para os dois sócios.
 - **Prestação de contas:** cada sócio assina o mês, de acordo ou com ressalva. Se algo mudar no mês, a assinatura perde a validade.
 - **Relatórios:** o PDF do mês vai cifrado ao outro sócio pelo próprio programa, sozinho, quando os dois assinam a prestação de contas. Quem recebe deixa um comprovante de abertura ao salvar o PDF.
+- **Horário da emissão:** cada PDF traz a data, a hora, o minuto e o segundo em que foi emitido, pelo relógio do computador, no horário de Brasília. O registro em blockchain é a prova independente da data.
 - **Blockchain:** cada relatório é registrado no Bitcoin pelo OpenTimestamps. Só sai um código embaralhado. A prova `.ots` pode ser conferida sem este programa.
 - **Assinatura digital:** o PDF pode ser assinado com certificado ICP-Brasil A1 ou pelo gov.br, fora do programa, e anexado.
 - **Livro-caixa do mês:** em PDF ou CSV, para o contador.

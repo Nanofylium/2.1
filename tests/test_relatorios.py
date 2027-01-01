@@ -1,5 +1,7 @@
 import base64
 import hashlib
+import re
+import zlib
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -9,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
-from app import blockchain as B, certificado, livro as L
+from app import blockchain as B, certificado, livro as L, relatorio
 from app.main import Api
 from tests.test_caixa import ana, compra, dupla, entrada, scrypt_rapido  # noqa: F401
 
@@ -192,3 +194,17 @@ def test_certificado_e_anexo(apis, tmp_path):
     ok(a.anexar_assinado(ref))
     x = next(x for x in lista(a) if x["origem"] == "anexado")
     assert x["copia"] and x["assinado"][0]["icp"] is False
+
+
+def _texto(pdf):
+    partes = re.findall(rb"stream\r?\n(.*?)endstream", pdf, re.S)
+    return b"\n".join(zlib.decompress(base64.a85decode(p.strip().removesuffix(b"~>"))) for p in partes if p.strip().endswith(b"~>")).decode("latin-1")
+
+
+def test_horario_da_emissao_no_pdf():
+    antes = datetime.now(relatorio.BRASILIA).replace(microsecond=0)
+    normal, rascunho = (_texto(relatorio.em_pdf(0, [], 0, 2026, 1, "AJ", "", rascunho=r)) for r in (False, True))
+    achado = re.findall(r"rio emitido em (\d\d/\d\d/\d{4} \S+ \d\d:\d\d:\d\d) ", normal)
+    assert len(achado) == 2  # no alto e no rodapé da folha
+    assert antes <= datetime.strptime(re.sub(r" \S+ ", " ", achado[0]), "%d/%m/%Y %H:%M:%S").replace(tzinfo=relatorio.BRASILIA) <= datetime.now(relatorio.BRASILIA)
+    assert "Rascunho gerado em" in rascunho and "emitido" not in rascunho

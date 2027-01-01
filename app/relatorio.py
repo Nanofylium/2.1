@@ -86,7 +86,7 @@ def em_csv(anterior, linhas, final):
     return s.getvalue().encode("utf-8-sig")
 
 
-def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=(), final_do_mes=()):
+def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=(), final_do_mes=(), rascunho=False):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
@@ -107,15 +107,16 @@ def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=(), fin
                              ("LINEBELOW", (0, 0), (-1, 0), 1, colors.HexColor("#CC2218")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2)]))
     s = io.BytesIO()
     titulo = f"Livro-caixa {mes:02d}/{ano}"
+    emitido = ("Rascunho gerado" if rascunho else "Relatório emitido") + datetime.now(BRASILIA).strftime(" em %d/%m/%Y às %H:%M:%S (horário de Brasília)")
 
     def rodape(c, doc):
         c.setFont("Helvetica", 7)
         c.drawString(10 * mm, 7 * mm, "Valores em reais. Controle gerencial gerado pelo Caixa AJ. Não substitui a escrituração feita pelo contador.")
-        c.drawRightString(287 * mm, 7 * mm, f"Folha {doc.page}")
+        c.drawRightString(287 * mm, 7 * mm, f"{emitido}. Folha {doc.page}")
     SimpleDocTemplate(s, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm, topMargin=12 * mm, bottomMargin=14 * mm, title=titulo).build([
         Paragraph(escape(empresa), ParagraphStyle("e", fontName="Helvetica-Bold", fontSize=14, leading=18)),
         p(f"CNPJ {formatar(cnpj)}" if cnpj else "CNPJ não informado"),
-        Paragraph(titulo, ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11, leading=18)), tab, Spacer(1, 6 * mm),
+        Paragraph(titulo, ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11, leading=18)), p(emitido + ".", n), Spacer(1, 2 * mm), tab, Spacer(1, 6 * mm),
         *([p("Prestação de contas entre os sócios (assinatura eletrônica do Caixa AJ)", n), *map(p, assinaturas)] if assinaturas else []), *map(p, final_do_mes), Spacer(1, 16 * mm),
         Table([["_" * 45, "_" * 45, "_" * 45], ["Sócio", "Sócio", "Contador e CRC"]], style=[("ALIGN", (0, 0), (-1, -1), "CENTER"), ("FONTSIZE", (0, 0), (-1, -1), 8)]),
     ], onFirstPage=rodape, onLaterPages=rodape)
