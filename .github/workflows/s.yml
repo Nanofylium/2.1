@@ -2,24 +2,9 @@ name: Sonda
 on: {push: {}}
 permissions: {contents: read}
 jobs:
-  prep:
+  hash:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: pip install -q pillow numpy && python3 prep.py
-      - uses: actions/upload-artifact@v4
-        with: {name: t, path: t, retention-days: 7}
-  mede:
-    needs: prep
-    strategy:
-      fail-fast: false
-      matrix:
-        m: [unsloth/Qwen3.5-2B-GGUF Q4_K_M, unsloth/Qwen3.5-4B-GGUF Q4_K_M, unsloth/Qwen3.5-9B-GGUF Q4_K_M, Qwen/Qwen3-VL-4B-Instruct-GGUF Q4_K_M, Qwen/Qwen3-VL-8B-Instruct-GGUF Q4_K_M, unsloth/Ministral-3-8B-Instruct-2512-GGUF Q4_K_M, unsloth/gemma-4-E4B-it-GGUF Q4_K_M, openbmb/MiniCPM-V-4.7-1B-gguf Q4_K_M]
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: t, path: t}
-      - run: python3 -u mede.py ${{ matrix.m }}
+      - run: python3 hash.py
