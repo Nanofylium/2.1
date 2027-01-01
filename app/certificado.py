@@ -51,6 +51,19 @@ def assinar(pdf, pfx, senha, exigir_icp=True):
         raise Erro("Não consegui assinar o PDF com este certificado.") from None
 
 
+def _regras():
+    """Regras padrão do que pode mudar em um PDF já assinado, mais a segunda assinatura com carimbo visível.
+
+    O assinador do gov.br marca a primeira assinatura como certificação. A norma do PDF deixa outra pessoa
+    assinar depois disso, mas o pyHanko, por padrão, só aceita se o carimbo for invisível.
+    """
+    from pyhanko.sign.diff_analysis import DEFAULT_DIFF_POLICY as padrao
+    from pyhanko.sign.diff_analysis import (FormUpdatingRule, GenericFieldModificationRule, SigFieldCreationRule, SigFieldModificationRule,
+                                            StandardDiffPolicy)
+    return StandardDiffPolicy(global_rules=padrao.global_rules, form_rule=FormUpdatingRule(
+        field_rules=[SigFieldCreationRule(allow_new_visible_after_certify=True), SigFieldModificationRule(), GenericFieldModificationRule()]))
+
+
 def assinaturas(pdf):
     """Quem assinou o PDF e se o conteúdo assinado continua igual. A cadeia da ICP-Brasil não é conferida aqui."""
     from pyhanko.pdf_utils.reader import PdfFileReader
@@ -58,7 +71,7 @@ def assinaturas(pdf):
     try:
         lidas = []
         for s in PdfFileReader(io.BytesIO(pdf), strict=False).embedded_regular_signatures:
-            s.compute_integrity_info()
+            s.compute_integrity_info(diff_policy=_regras())
             r = s.summarise_integrity_info()
             ok = _integra(s)
             quando = s.self_reported_timestamp
