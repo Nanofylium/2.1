@@ -59,6 +59,26 @@ def do_iroh():
     return "Partes do iroh, sem alterações\n\n" + "\n".join(sorted(linhas))
 
 
+def do_llama():
+    """Licença do llama.cpp e das bibliotecas que ele traz."""
+    f = Path("llama-fonte")
+    textos = [f / "LICENSE", *sorted((f / "licenses").glob("*")), *sorted(x for x in (f / "vendor").rglob("*") if re.match("(licen|copying)", x.name, re.I)), *sorted(Path("motor").glob("LICENSE*"))]
+    # as bibliotecas de um arquivo só trazem a licença no começo ou no fim dele
+    soltas = [x for x in sorted((f / "vendor").rglob("*.h*")) if re.search("licen[sc]e|public domain", x.read_text(encoding="utf-8", errors="replace"), re.I)]
+    partes = []
+    for x in textos:
+        if x.is_file():
+            partes.append(f"{'=' * 70}\nllama.cpp: {x.as_posix()}\n\n" + x.read_text(encoding="utf-8", errors="replace"))
+    for x in soltas:
+        t = x.read_text(encoding="utf-8", errors="replace")
+        linhas = t.splitlines()
+        partes.append(f"{'=' * 70}\nllama.cpp: {x.as_posix()}\n\n" + "\n".join(linhas[:30] + ["..."] + linhas[-45:] if len(linhas) > 80 else linhas))
+    if any(re.search(r"GNU (AFFERO |LESSER )?GENERAL PUBLIC LICENSE", p) for p in partes):
+        raise SystemExit("Licença fora do combinado: llama.cpp")
+    print("llama.cpp:", [x.as_posix() for x in textos + soltas])
+    return partes
+
+
 if __name__ == "__main__":
     partes = [Path("TERCEIROS.md").read_text(encoding="utf-8"), Path("app/web/fontes/LICENSE-OFL.txt").read_text(encoding="utf-8")]
     for d in dependencias():
@@ -68,7 +88,7 @@ if __name__ == "__main__":
             if ".dist-info" in str(f) and any(p in f.name.upper() for p in ("LICEN", "NOTICE", "COPYING")):
                 texto.append(Path(d.locate_file(f)).read_text(encoding="utf-8", errors="replace"))
         partes.append("\n\n".join(texto))
-    partes += do_go("servidor/pocketbase.exe") + [do_iroh()]
+    partes += do_go("servidor/pocketbase.exe") + [do_iroh()] + do_llama()
     partes.append(Path("app/web/painel-licencas.txt").read_text(encoding="utf-8"))
     Path("app/web/licencas.txt").write_text("\n\n".join(partes), encoding="utf-8")
     print(len(partes) - 3, "pacotes")

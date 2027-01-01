@@ -12,6 +12,8 @@
 | [PocketBase](https://github.com/pocketbase/pocketbase) | Banco de dados do servidor, dentro do `.exe` ou alugado | MIT |
 | [iroh](https://github.com/n0-computer/iroh) | Liga os computadores dos sócios sem servidor alugado | MIT ou Apache-2.0 |
 | [nostr-sdk](https://github.com/rust-nostr/nostr), do protocolo aberto [Nostr](https://github.com/nostr-protocol/nips) | Cópia cifrada na rede | MIT |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | Roda a IA que lê o manuscrito, neste computador | MIT |
+| [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), convertido pela [Unsloth](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | IA que lê o manuscrito, baixada no primeiro uso | Apache-2.0 |
 | [pyHanko](https://github.com/MatthiasValvekens/pyHanko) | Assina PDF com certificado digital | MIT |
 | [ReportLab](https://www.reportlab.com/opensource/) | Livro-caixa em PDF | BSD-3-Clause |
 | Pillow e NumPy | Tratamento das fotos | MIT-CMU e BSD-3-Clause |

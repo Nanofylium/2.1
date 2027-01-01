@@ -1,0 +1,31 @@
+name: Usar o botão Auto com a IA de verdade
+on:
+  workflow_dispatch:
+    inputs: {gerado: {description: 'Execução de "Gerar o .exe"', required: true}}
+  push:
+    paths: [tests/uso_auto.py, .github/workflows/uso-auto.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  GERADO: "0"  # execução de "Gerar o .exe" que será testada
+  PYTHONUTF8: "1"
+jobs:
+  auto:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -q -r requirements.txt playwright pywinauto
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaixaAJ
+          path: baixados
+          run-id: ${{ inputs.gerado || env.GERADO }}
+          github-token: ${{ github.token }}
+      - run: python tests/uso_auto.py baixados/CaixaAJ.exe

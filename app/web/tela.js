@@ -107,8 +107,11 @@ async function sair() {
   vistos = null;
   limpaGraficos();
   CONTAS = null;
-  $('t-res').innerHTML = $('z-lista').innerHTML = '';
-  ['fe', 'fc', 'fd', 'fj', 'fn', 'fk', 'ft', 'fp', 'fz'].forEach(f => $(f).reset());
+  $('t-res').innerHTML = $('z-lista').innerHTML = $('o-linhas').innerHTML = $('o-meses').innerHTML = '';
+  $('o-img').removeAttribute('src');
+  clearTimeout(olhando);
+  RAS = null;
+  ['fe', 'fc', 'fd', 'fj', 'fn', 'fk', 'ft', 'fp', 'fz', 'fo'].forEach(f => $(f).reset());
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   limpaNota();
   await porta();
@@ -120,7 +123,7 @@ let parado = Date.now();
 setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(sair); }, 15000);
 
 /* ---------- telas ---------- */
-const VISTAS = ['caixa', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'relatorios', 'socios'];
+const VISTAS = ['caixa', 'auto', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'relatorios', 'socios'];
 function rota() {
   const h = VISTAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'caixa';
   VISTAS.forEach(v => { $('v-' + v).hidden = v !== h; });
@@ -133,7 +136,7 @@ function rota() {
   if (!$('z-mes').value) $('z-mes').value = mesPassado();
   for (const i of ['e-data', 'c-data']) if (!$(i).value) $(i).value = hoje();
   scrollTo(0, 0);
-  if (P) (h === 'painel' ? graficos() : h === 'livro' ? contas() : h === 'relatorios' ? relatorios() : Promise.resolve()).catch(e => toast(e.message));
+  if (P) (h === 'painel' ? graficos() : h === 'livro' ? contas() : h === 'auto' ? auto() : h === 'relatorios' ? relatorios() : Promise.resolve()).catch(e => toast(e.message));
 }
 addEventListener('hashchange', rota);
 
@@ -147,7 +150,7 @@ function linha(x, completa) {
     const desc = c ? 'Motivo: ' + x.motivo : [x.categoria, x.desc, x.doc && 'nota ' + x.doc, x.cnpj && 'CPF/CNPJ ' + x.cnpj].filter(Boolean).join(', ');
     h += `<small style="text-align:right">nº ${x.num}</small>${desc ? `<small class="full">${esc(desc)}</small>` : ''}` +
       `<span class="code">Registrado em ${quando(x.em)}, selo ${x.hash.slice(0, 12)}</span>` +
-      (c ? '' : `<span class="acoes">${x.nota ? `<button data-f="${x.nota}">Ver nota</button>` : ''}<button data-c="${x.hash}" aria-label="Corrigir lançamento ${x.num}">Corrigir</button></span>`);
+      (c ? '' : `<span class="acoes">${x.nota ? `<button data-f="${x.nota}">Ver nota</button>` : ''}${x.manuscrito ? `<button data-f="${x.manuscrito}">Ver manuscrito</button>` : ''}<button data-c="${x.hash}" aria-label="Corrigir lançamento ${x.num}">Corrigir</button></span>`);
   }
   return h + '</div>';
 }
@@ -324,6 +327,149 @@ $('fd').addEventListener('submit', e => {
   }, 'd-err');
 });
 $('b-ver').addEventListener('click', () => agir(async () => { await pinta(); toast('Verificação concluída.'); }));
+
+/* ---------- auto: do manuscrito ao relatório ---------- */
+let RAS = null, olhando = 0, rodava = '', salvando = 0, fotoAtual = '';
+const GB = b => (b / 1e9).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' GB';
+const FORMAS = ['Não informada', 'Pix', 'Transferência', 'Boleto', 'Dinheiro', 'Cheque', 'Cartão de débito', 'Cartão de crédito'];
+async function auto() {
+  clearTimeout(olhando);
+  const e = await api('auto_estado');
+  if (!P) return;
+  if (rodava && !e.etapa) {
+    $('o-err').textContent = e.erro;
+    if (!e.erro) toast(rodava === 'lendo' ? 'Manuscrito lido. Confira o rascunho.' : 'A IA está pronta. Escolha a foto.');
+    if (rodava === 'lendo' && !e.erro) RAS = null;
+  }
+  rodava = e.etapa;
+  const r = e.etapa ? null : RAS || await api('auto_rascunho');
+  $('o-baixa').hidden = e.pronta || !!e.etapa || !!r;
+  $('o-pede').hidden = !e.pronta || !!e.etapa || !!r;
+  $('o-anda').hidden = !e.etapa;
+  $('fo').hidden = !r;
+  $('o-tam').textContent = GB(e.total);
+  $('o-baixar').textContent = e.feito && !e.pronta ? 'Continuar o download' : 'Baixar a IA';
+  if (e.etapa) {
+    const baixa = e.etapa === 'baixando';
+    $('o-que').textContent = baixa ? 'Baixando a IA' : 'Lendo o manuscrito';
+    $('o-barra').className = baixa ? '' : 'vai';
+    $('o-barra').style.width = baixa ? e.feito / e.total * 100 + '%' : '';
+    $('o-det').textContent = baixa ? `${GB(e.feito)} de ${GB(e.total)}` : `${e.foto[1] > 1 ? `Foto ${e.foto[0] || 1} de ${e.foto[1]}. ` : ''}Leva alguns minutos por foto, conforme o computador. Deixe o programa aberto. O rascunho fica guardado quando terminar.`;
+    olhando = setTimeout(() => { if (P) auto().catch(x => toast(x.message)); }, 1500);
+  } else if (r && !RAS) {
+    RAS = r;
+    if (!$('o-obra').value) $('o-obra').value = P.lancamentos.filter(x => x.obra).at(-1)?.obra ?? '';
+    fotoAtual = '';
+    await mostraFoto(r.fotos[0]);
+    pintaLinhas();
+    await guardaRascunho();
+  }
+}
+async function mostraFoto(h) {
+  if (!h || h === fotoAtual) return;
+  fotoAtual = h;
+  const d = await api('auto_foto', h);
+  if (fotoAtual === h) $('o-img').src = d;
+}
+const opcoes = (l, v) => l.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('');
+function pintaLinhas() {
+  const cats = [...$('c-categoria').options].map(o => o.value);
+  $('o-linhas').innerHTML = RAS.itens.map((x, i) => {
+    const c = (k, nome, campo, cl = '') => `<label class="${cl}${(x.duvidas || []).includes(k) ? ' duv' : ''}">${nome}${campo}</label>`;
+    const t = (k, v, mais = '') => `<input data-k="${k}" value="${esc(v)}" maxlength="200" ${mais}>`;
+    return `<div class="lin" data-i="${i}">${x.escrito ? `<p class="lido t">Lido no papel: ${esc(x.escrito)}</p>` : ''}${x.repetido ? `<p class="rep t">${esc(x.repetido)}</p>` : ''}` +
+      c('tipo', 'Tipo', `<select data-k="tipo"><option value="entrada"${x.tipo === 'entrada' ? ' selected' : ''}>Entrada</option><option value="compra"${x.tipo === 'compra' ? ' selected' : ''}>Compra</option></select>`) +
+      c('data', 'Data', `<input type="date" data-k="data" value="${esc(x.data)}">`) + c('valor', 'Valor (R$)', t('valor', x.texto ?? (x.valor ? emTexto(x.valor) : ''), 'inputmode="decimal"')) +
+      c('quem', x.tipo === 'entrada' ? 'Quem pagou' : 'Fornecedor', t('quem', x.quem), 'm') + (x.tipo === 'entrada' ? '' : c('desc', 'O que foi comprado', t('desc', x.desc), 'm')) +
+      c('obra', 'Obra', t('obra', x.obra, `list="obras" placeholder="${esc($('o-obra').value)}"`), x.tipo === 'entrada' ? 'm' : '') + c('forma', 'Forma', `<select data-k="forma">${opcoes(FORMAS, x.forma)}</select>`) +
+      (x.tipo === 'entrada' ? '' : c('categoria', 'Tipo de gasto', `<select data-k="categoria">${opcoes(cats, x.categoria)}</select>`)) +
+      `<span class="acoes t">${(x.duvidas || []).length ? '<button type="button" data-a="certo">Conferi, está certo</button>' : ''}<button type="button" data-a="tira" aria-label="Tirar a linha ${i + 1}">Tirar</button></span></div>`;
+  }).join('');
+  contaDuvidas();
+}
+function contaDuvidas() {
+  const n = RAS.itens.filter(x => (x.duvidas || []).length).length;
+  $('o-falta').textContent = `${RAS.itens.length} ${RAS.itens.length === 1 ? 'linha' : 'linhas'}, em ordem de data. ` + (n ? `A IA ficou em dúvida em ${n}: os campos em amarelo. Compare todas as linhas com a foto, porque ela também pode errar sem avisar.` : 'Compare cada linha com a foto antes de confirmar.');
+}
+// A obra geral vale para as linhas que não têm uma própria
+const paraGravar = () => RAS.itens.map(({texto, repetido, ...x}) => ({...x, obra: x.obra || $('o-obra').value.trim()}));
+async function guardaRascunho() {
+  const vez = ++salvando, r = await api('auto_salvar', RAS.itens.map(({repetido, ...x}) => x));
+  if (vez !== salvando || !RAS) return;
+  $('o-fora').textContent = r.fora ? `${r.fora} ${r.fora === 1 ? 'linha ainda não entrou' : 'linhas ainda não entraram'} na conta: falta a data ou o valor.` : 'Já conta o que estava no caixa. Muda enquanto você corrige.';
+  $('o-meses').innerHTML = r.meses.map(m => `<div class="rel"><b>${nomeMes(m.mes)}</b><p>${m.novos} ${m.novos === 1 ? 'lançamento novo' : 'lançamentos novos'}. Saldo anterior ${R(m.anterior)}, entrou ${R(m.entrou)}, saiu ${R(m.saiu)}, <b>saldo final ${R(m.final)}</b>.${m.encerrado ? '' : ' O mês ainda não terminou, então o relatório não será enviado agora.'}</p><div class="act" style="margin:0"><button type="button" data-m="${m.mes}">Salvar rascunho em PDF</button></div></div>`).join('');
+}
+const daLinha = e => { const l = e.target.closest('.lin'); return l ? RAS?.itens[l.dataset.i] : null; };
+$('o-linhas').addEventListener('input', e => {
+  const x = daLinha(e), k = e.target.dataset.k;
+  if (!x || !k) return;
+  if (k === 'valor') { const v = cent(e.target.value); x.valor = v > 0 ? v : 0; x.texto = e.target.value; }
+  else x[k] = e.target.value;
+  x.duvidas = (x.duvidas || []).filter(d => d !== k);
+  e.target.closest('label').classList.remove('duv');
+  contaDuvidas();
+});
+$('o-linhas').addEventListener('change', e => {
+  const x = daLinha(e), k = e.target.dataset.k;
+  if (!x) return;
+  if (k === 'valor' && x.valor) delete x.texto;
+  if (k === 'data') RAS.itens = RAS.itens.map((y, i) => [y, i]).sort(([a, i], [b, j]) => (a.data || '9999').localeCompare(b.data || '9999') || i - j).map(y => y[0]);
+  if (['data', 'tipo', 'valor'].includes(k)) {
+    pintaLinhas();
+    if (k !== 'valor') $('o-linhas').querySelector(`[data-i="${RAS.itens.indexOf(x)}"] [data-k="${k}"]`)?.focus();
+  }
+  guardaRascunho().catch(y => toast(y.message));
+});
+$('o-linhas').addEventListener('focusin', e => { const x = daLinha(e); if (x) mostraFoto(x.foto).catch(y => toast(y.message)); });
+$('o-linhas').addEventListener('click', e => {
+  const x = daLinha(e), a = e.target.dataset.a;
+  if (!x || !a) return;
+  if (a === 'tira') RAS.itens.splice(RAS.itens.indexOf(x), 1);
+  else x.duvidas = [];
+  pintaLinhas();
+  guardaRascunho().catch(y => toast(y.message));
+});
+$('o-obra').addEventListener('change', () => { if (RAS) { pintaLinhas(); guardaRascunho().catch(y => toast(y.message)); } });
+$('o-mais').addEventListener('click', () => {
+  RAS.itens.push({foto: RAS.fotos[0], escrito: '', tipo: 'compra', data: '', valor: 0, quem: '', desc: '', obra: '', categoria: 'Material', forma: FORMAS[0], duvidas: []});
+  pintaLinhas();
+  $('o-linhas').lastElementChild.querySelector('input').focus();
+});
+$('o-zoom').addEventListener('click', () => { $('df-img').src = $('o-img').src; $('df').showModal(); });
+$('o-meses').addEventListener('click', e => {
+  const m = e.target.dataset.m;
+  if (m) agir(async () => { if (await api('auto_pdf', m, paraGravar())) toast('Rascunho salvo.'); }, 'o-err2');
+});
+$('b-auto').addEventListener('click', () => { location.hash = 'auto'; agir(async () => { const e = await api('auto_estado'); if (e.pronta && !e.etapa && !await api('auto_rascunho')) $('o-fotos').click(); }); });
+$('o-foto').addEventListener('click', () => $('o-fotos').click());
+$('o-baixar').addEventListener('click', () => agir(async () => { await api('auto_baixar'); await auto(); }, 'o-err'));
+$('o-para').addEventListener('click', () => agir(async () => { await api('auto_cancelar'); }, 'o-err'));
+$('o-fotos').addEventListener('change', e => agir(async () => {
+  const fs = [...e.target.files];
+  if (!fs.length) return;
+  const ler = f => new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1));
+    r.onerror = () => no(new Error('Não consegui abrir a foto.'));
+    r.readAsDataURL(f);
+  });
+  try { await api('auto_ler', await Promise.all(fs.map(ler))); }
+  finally { e.target.value = ''; }
+  await auto();
+}, 'o-err'));
+$('o-joga').addEventListener('click', () => agir(async () => { await api('auto_descartar'); RAS = null; $('o-obra').value = ''; await auto(); toast('Rascunho descartado. Nada foi gravado.'); }));
+$('fo').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    const r = await api('auto_gravar', paraGravar(), $('o-enviar').checked);
+    RAS = null;
+    $('o-obra').value = '';
+    await pinta();
+    location.hash = r.emitidos.length ? 'relatorios' : 'historico';
+    toast(`${r.gravados} ${r.gravados === 1 ? 'lançamento gravado' : 'lançamentos gravados'}.` + (r.emitidos.length ? ` ${r.emitidos.length === 1 ? 'Relatório criado' : 'Relatórios criados'}: ${r.emitidos.map(nomeMes).join(', ')}.` : ''));
+    await enviar();
+  }, 'o-err2');
+});
 
 /* ---------- banco ---------- */
 let mov = null;

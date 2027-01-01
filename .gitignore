@@ -13,3 +13,7 @@ app/web/painel-bi.js
 app/web/painel-licencas.txt
 servidor/pocketbase*
 servidor/base*
+# motor da IA, baixado na geração
+app/ia/
+motor/
+llama*

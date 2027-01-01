@@ -2,19 +2,22 @@
 import base64
 import glob
 import hashlib
+import json
 import logging
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 from datetime import date, datetime
 
-from . import VERSAO, analista, blockchain, certificado, conferencia, documentos, extrato, leitor, relatorio
+from . import VERSAO, analista, blockchain, certificado, conferencia, documentos, extrato, leitor, manuscrito, relatorio
 from .nuvem import CIFRADO, Nuvem, abrir_codigo, cifrar_pacote, decifrar_pacote, novo_codigo
 from .servidor import Servidor
-from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro
+from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro, limpar
+from .relatorio import BRASILIA
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 EXT = ".ajcaixa"
@@ -74,6 +77,7 @@ class Api:
         self._pendente = None
         self._nos_pdfs, self._copias, self._tentou = {}, {}, {}
         self._carimbando = threading.Lock()
+        self._ia = manuscrito.IA(pasta_dados())
 
     def _logado(self):
         if not self._livro.eu:
@@ -158,11 +162,11 @@ class Api:
             raise Erro("Registro inválido.")
         dados = dict(dados)
         dados.pop("lido", None)
+        dados.pop("manuscrito", None)
         if tipo == "compra" and dados.get("nota"):
             if dados["nota"] not in self._leituras:
                 raise Erro("Escolha a foto da nota de novo.")
             jpeg, dados["lido"] = self._leituras[dados["nota"]]
-            from .livro import limpar
             limpar("compra", dados)
             self._livro.guardar_foto(jpeg)
         self._livro.registrar(tipo, dados)
@@ -175,6 +179,162 @@ class Api:
         if d is None:
             raise Erro("Foto não encontrada.")
         return "data:image/jpeg;base64," + base64.b64encode(d).decode()
+
+    # ---------- Auto: do manuscrito ao relatório ----------
+    def _rascunho(self):
+        """O rascunho fica só neste computador até o sócio confirmar, e sobrevive a fechar o programa."""
+        return json.loads(self._livro._config("auto_" + self._livro.eu, "null"))
+
+    def _guardar_rascunho(self, r, eu=None):
+        self._livro._gravar_config("auto_" + (eu or self._livro.eu), json.dumps(r))
+
+    def _foto_do_rascunho(self, h):
+        # fora do histórico: a foto só entra nele, para sempre, se o sócio confirmar
+        r = self._rascunho()
+        if not r or h not in r["fotos"]:
+            raise Erro("Foto não encontrada.")
+        return base64.b64decode(r["fotos"][h])
+
+    @ponte
+    def auto_estado(self):
+        self._logado()
+        return self._ia.estado()
+
+    @ponte
+    def auto_rascunho(self):
+        self._logado()
+        r = self._rascunho()
+        return r and {"fotos": list(r["fotos"]), "itens": manuscrito.repetidos(r["itens"], self._livro.lancamentos())}
+
+    @ponte
+    def auto_foto(self, h):
+        self._logado()
+        return "data:image/jpeg;base64," + base64.b64encode(self._foto_do_rascunho(h)).decode()
+
+    @ponte
+    def auto_baixar(self):
+        self._logado()
+        self._ia.baixar()
+
+    @ponte
+    def auto_cancelar(self):
+        self._ia.cancelar()
+
+    @ponte
+    def auto_ler(self, fotos):
+        self._logado()
+        if not isinstance(fotos, list) or not 1 <= len(fotos) <= 10:
+            raise Erro("Escolha de 1 a 10 fotos.")
+        prontas, eu = [], self._livro.eu
+        for f in fotos:
+            if not isinstance(f, str) or len(f) > 40 * 1024 * 1024:
+                raise Erro("A foto é grande demais.")
+            try:
+                jpeg = leitor.preparar_foto(base64.b64decode(f, validate=True))
+            except ValueError:
+                raise Erro("Não consegui abrir a foto.") from None
+            if len(jpeg) > FOTO_MAXIMA:
+                raise Erro("A foto é grande demais.")
+            if all(hashlib.sha256(jpeg).hexdigest() != h for h, _ in prontas):
+                prontas.append((hashlib.sha256(jpeg).hexdigest(), jpeg))
+
+        def pronto(itens):
+            self._guardar_rascunho({"fotos": {h: base64.b64encode(j).decode() for h, j in prontas}, "itens": itens}, eu)
+        self._ia.ler(prontas, pronto)
+
+    def _itens(self, itens, conferir=True):
+        """Linhas do rascunho no formato dos registros do caixa."""
+        r, saida = self._rascunho(), []
+        if not r:
+            raise Erro("Não há rascunho para conferir.")
+        if not isinstance(itens, list) or not 1 <= len(itens) <= 500 or not all(isinstance(x, dict) for x in itens):
+            raise Erro("O rascunho está vazio.")
+        for n, x in enumerate(itens, 1):
+            tipo = x.get("tipo")
+            d = {k: x.get(k) for k in ("valor", "data", "quem", "obra", "forma", "categoria", "desc")}
+            try:
+                if tipo not in ("entrada", "compra"):
+                    raise Erro("Escolha entrada ou compra.")
+                if conferir and x.get("duvidas"):
+                    raise Erro("Confira os campos destacados.")
+                if x.get("foto") not in ["", None, *r["fotos"]]:
+                    raise Erro("Foto do manuscrito inválida.")
+                d = limpar(tipo, {**d, "manuscrito": x.get("foto") or ""})
+                if d["data"] > date.today().isoformat():
+                    raise Erro("A data não pode ser no futuro.")
+            except Erro as e:
+                raise Erro(f"Linha {n}: {e}") from None
+            saida.append((tipo, d))
+        return sorted(saida, key=lambda t: t[1]["data"])
+
+    def _com_rascunho(self, itens):
+        """Os lançamentos do caixa mais os do rascunho, como ficariam depois de gravar."""
+        l, agora = self._livro.lancamentos(), datetime.now(BRASILIA).isoformat()
+        nome = self._livro.socios()[self._livro.eu]["nome"]
+        return l + [{**d, "tipo": tipo, "hash": "rascunho".ljust(12), "em": agora, "socio_id": self._livro.eu, "socio": nome, "num": len(l) + n, "atual": d["valor"]}
+                    for n, (tipo, d) in enumerate(itens, 1)]
+
+    @ponte
+    def auto_salvar(self, itens):
+        """Guarda as correções do sócio no rascunho e devolve o relatório de cada mês como ficaria."""
+        self._logado()
+        r = self._rascunho()
+        if not r or not isinstance(itens, list) or len(itens) > 500 or len(json.dumps(itens)) > 2_000_000:
+            raise Erro("Não há rascunho para conferir.")
+        self._guardar_rascunho({**r, "itens": itens})
+        bons = []
+        for x in itens:
+            try:
+                bons += self._itens([{**x, "quem": x.get("quem") or "?", "obra": x.get("obra") or "?", "desc": x.get("desc") or "?"}], conferir=False)
+            except (Erro, AttributeError):
+                continue
+        meses = []
+        for mes in sorted({d["data"][:7] for _, d in bons}):
+            f = relatorio.fechar(self._com_rascunho(bons), *_ano_mes(mes))
+            meses.append({"mes": mes, "encerrado": mes < date.today().isoformat()[:7], "novos": sum(d["data"][:7] == mes for _, d in bons),
+                          **{k: f[k] for k in ("anterior", "entrou", "saiu", "final")}})
+        return {"meses": meses, "fora": len(itens) - len(bons)}
+
+    @ponte
+    def auto_pdf(self, mes, itens):
+        """Salva o rascunho do relatório em PDF, para conferir antes de gravar."""
+        self._logado()
+        import webview
+        ano, m = _ano_mes(mes)
+        dados = relatorio.montar(self._com_rascunho(self._itens(itens, conferir=False)), ano, m)
+        e = self._livro.dados_empresa()
+        pdf = relatorio.em_pdf(*dados, ano, m, e["razao"] or "AJ Serviços de Construção", e["cnpj"], [], ["RASCUNHO. As linhas com o selo \"rascunho\" foram lidas de um manuscrito e ainda não estão no caixa."])
+        c = self._dialogo(webview.FileDialog.SAVE, save_filename=f"rascunho-{mes}.pdf")
+        if not c:
+            return False
+        try:
+            gravar_arquivo(c if c.lower().endswith(".pdf") else c + ".pdf", pdf)
+        except OSError:
+            raise Erro("Não consegui salvar. Feche o arquivo se ele estiver aberto.") from None
+        return True
+
+    @ponte
+    def auto_gravar(self, itens, enviar):
+        """O sócio conferiu: grava tudo em ordem de data e, se ele quiser, emite o relatório dos meses encerrados."""
+        self._logado()
+        prontos = self._itens(itens)
+        if self._livro.verificar():
+            raise Erro("O histórico está adulterado. Nada foi gravado.")
+        for h in {d["manuscrito"] for _, d in prontos if d.get("manuscrito")}:
+            self._livro.guardar_foto(self._foto_do_rascunho(h))
+        self._livro.registrar_varios(prontos)
+        self._guardar_rascunho(None)
+        emitidos = []
+        for mes in sorted({d["data"][:7] for _, d in prontos}) if enviar is True else ():
+            if mes < date.today().isoformat()[:7]:
+                self._emitir(mes)
+                emitidos.append(mes)
+        return {"gravados": len(prontos), "emitidos": emitidos}
+
+    @ponte
+    def auto_descartar(self):
+        self._logado()
+        self._guardar_rascunho(None)
 
     # ---------- banco ----------
     @ponte
@@ -713,6 +873,11 @@ def autoteste(saida):
             assert "zxing-cpp" in api.licencas()["dados"] and "graphic-walker" in api.licencas()["dados"]
             assert api._gerar_livro("2026-01", "pdf").startswith(b"%PDF")
             assert relatorio.ficha("Teste", novo_codigo("https://exemplo.invalid", "a", "b"), ["Teste"]).startswith(b"%PDF")
+            # O motor da IA tem de abrir neste Windows; o modelo é baixado depois, então aqui só a versão
+            m = subprocess.run([manuscrito._motor(t), "--version"], capture_output=True, text=True, errors="replace", timeout=60,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            res["motor"] = (m.stdout + m.stderr)[-300:]
+            assert m.returncode == 0 and "version" in res["motor"], res["motor"]
             # Certificado de teste, criado na hora
             from cryptography import x509
             from cryptography.hazmat.primitives import hashes, serialization
@@ -804,3 +969,4 @@ def principal():
     api._janela = webview.create_window("Caixa AJ", os.path.join(WEB, "index.html"), js_api=api,
                                         width=1200, height=820, min_size=(420, 600), background_color="#111111", maximized=_tela_pequena())
     webview.start()
+    api._ia.cancelar()

@@ -9,6 +9,7 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 - **Entrada:** qual empresa pagou e quanto. Soma no saldo.
 - **Compra:** dá baixa no saldo, com foto da nota.
 - **Leitura da nota:** uma IA local (RapidOCR) lê valor, data e CNPJ da foto no próprio computador.
+- **Auto:** lê a foto de um manuscrito, mesmo com várias linhas, e monta o rascunho dos lançamentos e dos relatórios de cada mês. Nada é gravado antes de o sócio conferir. Veja [Botão Auto](#botão-auto).
 - **Painel de BI:** gráficos do [Graphic Walker](https://github.com/Kanaries/graphic-walker) sobre os dados do caixa, dentro do programa e sem internet. Os sócios também montam os próprios gráficos.
 - **Análise automática:** a cada lançamento, procura obra que gastou mais do que recebeu, mês acima do normal, caixa perto de acabar, compras sem nota e limites legais, e põe na frente o gráfico que explica. São regras e contas fixas, não um modelo que conversa. Só lê, nunca altera registros, e dá o mesmo resultado para os dois sócios.
 - **Prestação de contas:** cada sócio assina o mês, de acordo ou com ressalva. Se algo mudar no mês, a assinatura perde a validade.
@@ -20,6 +21,18 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 - **Banco:** compara o extrato OFX com o que foi declarado e mostra o que ficou de fora.
 - **Correção:** entra como novo registro. O original continua visível.
 - **Pontos para conferir:** compra repetida, mesma nota usada duas vezes, valor diferente da nota, sem nota, fora do padrão ou declarada com atraso.
+
+## Botão Auto
+
+1. Clique em **Auto** e escolha uma ou mais fotos do manuscrito.
+2. A IA copia cada linha, separa entradas e compras e põe tudo em ordem de data.
+3. O rascunho aparece ao lado da foto. Corrija o que for preciso. Os campos em que a IA teve dúvida ficam em amarelo, e o programa não grava enquanto houver um deles sem conferir.
+4. Em **Confirmar e gravar no caixa**, os lançamentos entram no histórico e os relatórios dos meses são criados.
+
+- **A foto não sai do computador.** A IA é um modelo aberto, rodado pelo [llama.cpp](https://github.com/ggml-org/llama.cpp) dentro do próprio programa. O modelo é baixado uma vez, com conferência do SHA-256.
+- **Nenhuma IA lê letra de mão com exatidão garantida.** Ela pode errar sem ficar em dúvida. Compare todas as linhas com a foto, sobretudo os valores.
+- **O manuscrito não substitui a nota fiscal.** A foto fica guardada com os lançamentos, e a compra continua aparecendo como "sem nota".
+- Os dois sócios precisam desta versão: as anteriores não reconhecem lançamentos feitos pelo Auto.
 
 ## Como os sócios ficam com os mesmos dados
 

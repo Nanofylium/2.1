@@ -86,6 +86,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'O npm falhou.' }
           node gerar.mjs
           if ($LASTEXITCODE -ne 0) { throw 'O painel não foi gerado.' }
+      - name: Montar o motor da IA
+        shell: pwsh
+        run: |
+          # llama.cpp, só o servidor de leitura e as bibliotecas de que ele precisa
+          $v = 'b13886'
+          curl.exe -sSfL --retry 3 -o llama.zip "https://github.com/ggml-org/llama.cpp/releases/download/$v/llama-$v-bin-win-cpu-x64.zip"
+          if ((Get-FileHash llama.zip).Hash -ne 'D166BBD9EE1114421AC31A5CC98176C78EFE77500675B02D543D1088985C6D4F') { throw 'O llama.cpp veio diferente.' }
+          Expand-Archive llama.zip llama
+          New-Item -ItemType Directory motor, app\ia | Out-Null
+          Get-ChildItem llama -Recurse -File | Where-Object Name -match '^(llama-server\.exe|(llama-server-impl|llama-common|llama|mtmd|ggml|ggml-base|ggml-cpu-.+|libomp)\.dll|LICENSE.*)$' | Copy-Item -Destination motor
+          # O Windows do sócio pode não ter o Visual C++ instalado
+          $crt = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Redist\MSVC\14.*\x64\Microsoft.VC*.CRT' | Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+          foreach ($n in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item "$crt\$n" motor -ErrorAction Stop }
+          Compress-Archive motor\* app\ia\motor.zip
+          git clone -q --depth 1 --branch $v https://github.com/ggml-org/llama.cpp llama-fonte
+          if (-not (git -C llama-fonte rev-parse HEAD).StartsWith('afa3a9064')) { throw 'O código do llama.cpp veio diferente.' }
       - run: python licencas.py
         env:
           PYTHONUTF8: "1"
@@ -95,7 +111,7 @@ jobs:
           # O PyInstaller não encontra sozinho a DLL que o zxing-cpp traz em pasta separada
           $libs = python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])"
           pyinstaller --noconfirm --onefile --windowed --name CaixaAJ --icon app/web/logo.ico `
-            --add-data "app/web;app/web" --collect-data rapidocr --collect-submodules rapidocr --copy-metadata rapidocr --collect-submodules pyhanko --collect-data pyhanko `
+            --add-data "app/web;app/web" --add-data "app/ia;app/ia" --collect-data rapidocr --collect-submodules rapidocr --copy-metadata rapidocr --collect-submodules pyhanko --collect-data pyhanko `
             --add-binary "$libs\zxing_cpp.libs\*.dll;zxing_cpp.libs" --collect-all iroh --collect-all nostr_sdk --collect-submodules reportlab.graphics.barcode `
             --add-binary "servidor/pocketbase.exe;servidor" --add-data "servidor/pb_migrations;servidor/pb_migrations" executar.py
           if ($LASTEXITCODE -ne 0) { throw 'A geração falhou.' }

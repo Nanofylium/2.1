@@ -10,15 +10,26 @@
 </div></div>
 <div class="app" id="app" hidden>
 <aside><img alt="AJ Serviços de Construção" src="logo.jpg">
-<nav><a href="#caixa">Caixa</a><a href="#painel">Painel</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#banco">Banco</a><a href="#livro">Livro-caixa</a><a href="#relatorios">Relatórios</a><a href="#socios">Sócios</a></nav>
+<nav><a href="#caixa">Caixa</a><a href="#auto">Auto</a><a href="#painel">Painel</a><a href="#entrada">Entrada</a><a href="#compra">Compra</a><a href="#historico">Histórico</a><a href="#banco">Banco</a><a href="#livro">Livro-caixa</a><a href="#relatorios">Relatórios</a><a href="#socios">Sócios</a></nav>
 <div class="who"><p class="soft" style="margin:0 0 8px">Sócio: <b id="nome"></b></p><button id="b-sair">Sair</button></div></aside>
 <main>
 <p class="bad" id="faixa-falha" role="alert" hidden></p>
 <section id="v-caixa">
  <div class="cash"><h1 style="font-size:26px">Saldo em caixa</h1><div class="big" id="saldo"></div><div class="flow" id="flow"></div>
- <div class="act"><a class="btn" href="#compra">Declarar compra</a><a class="btn" href="#entrada">Registrar entrada</a></div></div>
+ <div class="act"><button class="btn" id="b-auto">Auto</button><a class="btn" href="#compra">Declarar compra</a><a class="btn" href="#entrada">Registrar entrada</a></div></div>
  <div class="two"><div><h2>Últimos lançamentos</h2><div id="ult"></div></div><div><div id="cx-analise"></div><h2>Pontos para conferir</h2><div id="alertas"></div><button id="al-todos" hidden></button><h2 style="margin-top:30px">Compras por sócio</h2><div id="porsocio"></div></div></div>
 </section>
+<section id="v-auto" hidden><h1>Auto</h1><p class="soft">Fotografe o manuscrito. A IA lê, separa entradas e compras, põe tudo em ordem de data e monta o rascunho dos relatórios. Nada é gravado antes de você conferir e confirmar.</p>
+ <div id="o-baixa" hidden><h2 style="margin-top:26px">Preparar a IA</h2><p>A IA roda neste computador, e a foto não sai dele. Ela precisa ser baixada uma vez: <b id="o-tam"></b>. Você pode continuar usando o programa enquanto baixa.</p><button class="pri" id="o-baixar">Baixar a IA</button></div>
+ <div id="o-pede" hidden><div class="act" style="margin:22px 0 14px"><button class="pri" id="o-foto">Escolher a foto do manuscrito</button></div><input type="file" id="o-fotos" accept="image/jpeg,image/png,image/webp" multiple hidden><p class="soft">Fotografe de cima, com boa luz e a folha inteira. Se houver várias folhas, tire uma foto de cada e escolha todas juntas, até 10.</p></div>
+ <div id="o-anda" role="status" hidden><h2 style="margin-top:26px" id="o-que"></h2><div class="barra"><i id="o-barra"></i></div><p class="soft" id="o-det"></p><button id="o-para">Cancelar</button></div>
+ <p class="err" id="o-err" role="alert"></p>
+ <form id="fo" novalidate hidden><div class="w"><h2>Confira com a foto</h2><p id="o-falta"></p></div>
+  <div class="papel"><button type="button" id="o-zoom" aria-label="Ampliar a foto"><img id="o-img" alt="Foto do manuscrito"></button><small class="soft">Clique na foto para ampliar.</small></div>
+  <div><label>Obra, para as linhas que não dizem qual<input id="o-obra" list="obras" maxlength="200"></label><div id="o-linhas"></div><button type="button" id="o-mais">Adicionar linha</button></div>
+  <div class="w sep"><h2>Rascunho dos relatórios</h2><p class="soft" id="o-fora"></p><div id="o-meses"></div></div>
+  <div class="w sep"><label class="aceite"><input type="checkbox" id="o-enviar" checked> Enviar ao outro sócio o relatório dos meses que já terminaram</label><p class="err" id="o-err2" role="alert" style="margin-top:14px"></p>
+  <div class="act" style="margin:14px 0 0"><button class="pri">Confirmar e gravar no caixa</button><button type="button" id="o-joga">Descartar rascunho</button></div><p class="soft" style="margin-top:14px">Depois de gravado, um lançamento não pode ser apagado, só corrigido. A foto do manuscrito fica guardada com os lançamentos. Ela não substitui a nota fiscal.</p></div></form></section>
 <section id="v-painel" hidden><h1>Painel</h1><p id="a-resumo"></p><p class="soft">A análise roda sozinha a cada lançamento, neste computador. Os dois sócios veem o mesmo resultado, e ela nunca altera um registro.</p>
  <h2 style="margin-top:26px">O que a análise encontrou</h2><div id="a-achados"></div>
  <div class="act" style="margin:26px 0 0"><button class="pri" id="a-explorar">Montar outros gráficos</button></div>
