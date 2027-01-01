@@ -24,8 +24,7 @@ jobs:
           github-token: ${{ github.token }}
       - run: |
           ls -la baixados; sha256sum baixados/CaixaAJ.exe
-          alvo=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GERADO -q .head_sha)
-          gh release create "v$VERSAO" baixados/CaixaAJ.exe -R $GITHUB_REPOSITORY --target "$alvo" --title "CaixaAJ $VERSAO" \
+          gh release create "v$VERSAO" baixados/CaixaAJ.exe -R $GITHUB_REPOSITORY --title "CaixaAJ $VERSAO" \
             --notes "Baixe o CaixaAJ.exe abaixo e abra com dois cliques. Na tela azul do Windows, clique em Mais informações e em Executar assim mesmo. Os dois sócios devem usar a mesma versão. SHA-256: $(sha256sum baixados/CaixaAJ.exe | cut -d' ' -f1)"
           sleep 5
           curl -sIL "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSAO/CaixaAJ.exe" | grep -i "^HTTP\|content-length"
