@@ -216,3 +216,12 @@ def test_data_no_alto_da_parte_e_valor_cortado_na_borda():
                           linha(secao="DATA 19-11-26", escrito="ANA 2.650", data="19/11/2026", quem="Ana", descricao="grade", valor="2.650")], [], "f", HOJE)
     assert (a["data"], a["valor"], a["duvidas"]) == ("2026-11-18", 4800, [])
     assert b["duvidas"] == ["valor"] and (c["valor"], c["duvidas"]) == (265000, [])
+
+
+def test_saldo_repetido_como_compra_sai_do_rascunho():
+    x = lambda escrito, valor, data="2026-09-07": {"escrito": escrito, "valor": valor, "data": data}
+    compra = [x("07-09-26: TINTA VALOR R$ 10,00", 1000), x("Caixa de ferramenta valor 90,00", 9000), x("Caixa setembro: 05/09 150,00", 15000)]
+    itens = [*compra, x("07-09-26: VALOR NO CAIXA DA EMPRESA NA DATA 07-09-26", 321480), x("CAIXA DA EMPRESA NESTA DATA 11-09-2026: VALOR R$ 3.694,30", 369430, "2026-09-11")]
+    saldos = [{"data": "2026-09-07", "valor": 321480}]
+    assert M.separa_saldos(itens, saldos, 369430) == (compra, [*saldos, {"data": "2026-09-11", "valor": 369430}], 0)
+    assert M.separa_saldos(compra, [], 25000) == (compra, [], 25000)

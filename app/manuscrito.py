@@ -157,6 +157,21 @@ def rascunho(lidos, certezas, foto, hoje, titulo="", herdado=""):
     return saida
 
 
+_DO_SALDO = set("valor saldo caixa empresa dinheiro total conta data hoje dia nesta nessa neste na no em do da de o a e r reais inicial final atual anterior abertura fechamento".split())
+
+
+def separa_saldos(itens, saldos, total):
+    """A IA às vezes repete "valor no caixa nesta data" como compra ou como total. Isso é saldo, não lançamento."""
+    ficam, saldos = [], list(saldos)
+    for x in itens:
+        palavras = set(re.findall("[a-z]+", _plano(x["escrito"])))
+        if not palavras <= _DO_SALDO or not ("saldo" in palavras or {"valor", "caixa"} <= palavras or {"caixa", "data"} <= palavras):
+            ficam.append(x)
+        elif x["valor"] and not any((s["data"], s["valor"]) == (x["data"], x["valor"]) for s in saldos):
+            saldos.append({"data": x["data"], "valor": x["valor"]})
+    return ficam, saldos, 0 if any(s["valor"] == total for s in saldos) else total
+
+
 # ---------- a IA ----------
 def _motor(pasta):
     """Caminho do llama-server. Ele vem compactado dentro do programa e é aberto no primeiro uso."""
@@ -391,5 +406,6 @@ class IA:
             for x in itens:
                 if x["data"][:4] not in x["escrito"] and "data" not in x["duvidas"]:
                     x["duvidas"] = sorted([*x["duvidas"], "data"])
-        return {"folha": lido.get("folha") or "manuscrito", "titulo": titulo[:100], "total": centavos(lido.get("total")),
-                "saldos": [{"data": dia(x["data"], date.today(), titulo)[0], "valor": centavos(x["valor"])} for x in lido.get("saldos") or [] if centavos(x["valor"])], "itens": itens}
+        saldos = [{"data": dia(x["data"], date.today(), titulo)[0], "valor": centavos(x["valor"])} for x in lido.get("saldos") or [] if centavos(x["valor"])]
+        itens, saldos, total = separa_saldos(itens, saldos, centavos(lido.get("total")))
+        return {"folha": lido.get("folha") or "manuscrito", "titulo": titulo[:100], "total": total, "saldos": saldos, "itens": itens}
