@@ -151,6 +151,7 @@ def depois(c, troca):
         time.sleep(35)
         c.ir("socios")
         g.click("#n-agora")
+        c.aviso("Guardado neste computador", 60)
         c.livre()
         t = c.texto("#n-copia")
         certo(not t.startswith("Todos os"), "disse que guardou na rede sem internet: " + t)

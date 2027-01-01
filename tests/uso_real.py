@@ -485,7 +485,7 @@ def socio1(c, troca):
 
     def assina():
         c.ir("livro")
-        g.fill("#r-mes", "2026-12")
+        g.fill("#r-mes", time.strftime("%Y-%m"))
         c.livre()
         certo("ainda não terminou" in c.texto("#t-res"), "deixou assinar mês aberto")
         g.fill("#r-mes", "2026-11")
@@ -494,7 +494,7 @@ def socio1(c, troca):
         c.aviso("Mês assinado")
         c.livre()
         certo("De acordo" in c.texto("#t-res"))
-    p("Assinar a prestação de contas de novembro (dezembro ainda não pode)", assina)
+    p("Assinar a prestação de contas de novembro (o mês atual ainda não pode)", assina)
 
     def liga():
         c.ir("socios")

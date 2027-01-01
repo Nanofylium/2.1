@@ -7,7 +7,7 @@ permissions:
   contents: read
   actions: read
 env:
-  GERADO: "53165945101"  # execução de "Gerar o .exe" que será testada
+  GERADO: "53167373834"  # execução de "Gerar o .exe" que será testada
   USADO: "52775286749"  # execução de "Usar o .exe como um sócio" que deixou o caixa (guardada por 3 dias)
   PYTHONUTF8: "1"
 jobs:
