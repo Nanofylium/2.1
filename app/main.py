@@ -470,7 +470,9 @@ class Api:
         if pdf is None:
             return False
         quem = certificado.assinaturas(pdf)
-        if not quem or not all(q["integra"] for q in quem):
+        if quem and not all(q["integra"] for q in quem):
+            raise Erro("Este PDF foi alterado depois de assinado. Anexe o arquivo exatamente como foi baixado do assinador, sem salvar de novo em outro programa.")
+        if not quem:
             raise Erro("Não encontrei uma assinatura digital válida neste PDF. Assine em assinador.iti.br e escolha o arquivo baixado de lá.")
         self._guardar_pdf(r["mes"], r["selo"], pdf, "anexado", ref)
         return True

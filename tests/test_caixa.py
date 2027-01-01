@@ -280,6 +280,30 @@ def test_interpreta_nota():
     assert leitor.interpretar(["11.222.333/0001-82"])["cnpj"] == ""
 
 
+@pytest.mark.parametrize("linhas,total,dia", [
+    (["Total  R$ 26.12", "Desconto  R$ 6.01", "A pagar  R$ 20.11", "CARTÃO DE CREDITO  R$ 20.11"], 2011, ""),
+    (["VALOR TOTAL R$  203,02", "DESCONTO R$  7,00", "VALOR A PAGAR R$  196,02"], 19602, ""),
+    (["0,980 KG X 5.49 5.38", "Valor total Rs  25.95", "Cartao 50.00", "Troco 24.05"], 2595, ""),
+    (["25/08/26 12:59:15 LJ 00053", "Valor a Pagar R$ 1.076.98"], 107698, "2026-08-25"),
+    (["05/07/202419:25", "TOTAL 14.86"], 1486, "2024-07-05"),
+    (["28/05/2024, 15:09 Portal", "Data de Emissão 25/04/2024", "VALOR TOTAL DA NOTA 601,92"], 60192, "2024-04-25"),
+])
+def test_interpreta_como_as_notas_reais(linhas, total, dia):
+    r = leitor.interpretar(linhas)
+    assert (r["total"], r["data"]) == (total, dia)
+
+
+def test_nota_torta_e_em_quadros():
+    def caixa(x0, x1, y):  # papel inclinado: desce 8 pontos a cada 100
+        return [[x0, y + x0 * .08], [x1, y + x1 * .08], [x1, y + 20 + x1 * .08], [x0, y + 20 + x0 * .08]]
+    caixas = [caixa(0, 250, 0), caixa(500, 570, 0), caixa(0, 250, 30), caixa(500, 570, 30), caixa(0, 250, 60), caixa(500, 570, 60)]
+    textos = ["VALOR TOTAL R$", "177.67", "DESCONTO R$", "5.94", "VALOR A PAGAR R$", "171.73"]
+    assert leitor._em_linhas(caixas, textos) == ["VALOR TOTAL R$  177.67", "DESCONTO R$  5.94", "VALOR A PAGAR R$  171.73"]
+    caixas, textos = [caixa(0, 200, 0), caixa(300, 500, 0), caixa(0, 90, 30), caixa(300, 400, 30)], ["DATA DA EMISSÃO", "VALOR TOTAL DA NOTA", "05/06/2026", "9.392,00"]
+    r = leitor.interpretar(leitor._em_linhas(caixas, textos), list(leitor._pares(caixas, textos)))
+    assert (r["total"], r["data"]) == (939200, "2026-06-05")
+
+
 def test_recusa_foto_invalida():
     with pytest.raises(L.Erro):
         leitor.preparar_foto(b"nada")

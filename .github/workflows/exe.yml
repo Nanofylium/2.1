@@ -1,7 +1,7 @@
 name: Gerar o .exe
 on:
   push:
-    paths-ignore: [tests/uso_real.py, .github/workflows/uso.yml]
+    paths-ignore: [tests/uso_*, .github/workflows/uso*.yml]
   workflow_dispatch:
 permissions:
   contents: read

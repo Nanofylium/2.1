@@ -1,7 +1,9 @@
 """Servidor dentro do programa e ligação direta entre os sócios."""
 import asyncio
+import base64
 import os
 import socket
+import sqlite3
 import threading
 import time
 import urllib.request
@@ -349,6 +351,31 @@ def test_o_que_o_servidor_apaga_e_publicado_de_novo(computador, monkeypatch):
     monkeypatch.setattr(correio.Correio, "_mandar", mandado)
     esperar(lambda: sumiu and mandou)
     guardado(a)
+
+
+def test_foto_apagada_por_um_servidor_volta():
+    """O registro continua em todos; só a foto sumiu de um deles."""
+    class Local:
+        tem = {"registros": {}, "fotos": {"f" * 64}}
+
+        def ler(self, tabela, h):
+            return base64.b64encode(b"foto").decode()
+    x = correio.Correio.__new__(correio.Correio)
+    x.caixa, x.parar, x._descanso, x.servidores = correio.Caixa(b"1" * 32), threading.Event(), {}, ["a", "b"]
+    x.db = sqlite3.connect(":memory:")
+    x.db.execute("CREATE TABLE publicado(hash TEXT, servidor TEXT, tabela TEXT, partes INTEGER, quando INTEGER, PRIMARY KEY(hash, servidor))")
+    x._marcar("fotos", "f" * 64, "a", 1)
+    mandou = []
+
+    async def mandar(cliente, s, tabela, eventos):
+        mandou.append((s, tabela))
+        return True
+
+    async def existem(*a):
+        return set()
+    x._mandar, x._existem = mandar, existem
+    asyncio.run(x._publicar(None, Local()))
+    assert mandou == [("b", "fotos")]
 
 
 def test_foto_que_sumiu_nao_trava_a_recuperacao(computador, sem_direto, monkeypatch):

@@ -28,14 +28,15 @@ from .copia import Banco, Recusado
 from .livro import INICIO, Erro, anexo
 from .nuvem import Nuvem, abrir_codigo
 
-SERVIDORES = ["wss://nos.lol", "wss://relay.primal.net", "wss://offchain.pub", "wss://relay.nostr.net", "wss://nostr.mom"]
+SERVIDORES = ["wss://nos.lol", "wss://relay.primal.net", "wss://relay.nostr.net", "wss://nostr.mom"]
 TIPO = ns.Kind(30078)  # dados de aplicativos: publicar de novo com o mesmo nome substitui, sem duplicar
 DIA = 86400
-CONFERIR = 15 * DIA  # de quanto em quanto tempo confere se cada item continua em cada servidor
+CONFERIR = 7 * DIA  # de quanto em quanto tempo confere se cada item continua em cada servidor
+PRIMEIRA = DIA  # a primeira conferência vem cedo: há servidor que aceita e descarta logo depois
 MINIMO = 2  # em quantos servidores um item precisa estar para contar como guardado
 DESISTIR = 20  # rodadas procurando uma foto antes de seguir sem ela
 PEDACO = 24 * 1024
-COPIAS_FOTO = 3  # as fotos pesam mais e não precisam ir a todos
+COPIAS_FOTO = 4
 INTERVALO = 30
 PRAZO = timedelta(seconds=20)
 FALHAS = (OSError, http.client.HTTPException, Recusado, TimeoutError)
@@ -150,7 +151,7 @@ class Correio(threading.Thread):
 
     # ---------- publicar ----------
     def _marcar(self, tabela, h, s, partes):
-        self.db.execute("INSERT OR REPLACE INTO publicado VALUES(?,?,?,?,?)", (h, s, tabela, partes, int(time.time())))
+        self.db.execute("INSERT OR REPLACE INTO publicado VALUES(?,?,?,?,?)", (h, s, tabela, partes, int(time.time()) - CONFERIR + PRIMEIRA))
 
     def _contar(self, onde, local):
         minimo = min(MINIMO, len(self.servidores))
@@ -178,6 +179,11 @@ class Correio(threading.Thread):
                 continue
             await self._item(cliente, "registros", h, lambda: texto, onde, len(self.servidores))
             self._contar(onde, local)
+        # foto que sumiu de um servidor depois que o registro dela já estava em todos
+        for h in list(local.tem["fotos"]):
+            if self.parar.is_set():
+                return
+            await self._item(cliente, "fotos", h, lambda: local.ler("fotos", h), onde, COPIAS_FOTO)
 
     async def _item(self, cliente, tabela, h, ler, onde, copias):
         tem = onde.setdefault(h, set())

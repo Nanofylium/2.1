@@ -34,13 +34,13 @@ Cada computador tem um banco de dados completo, que já vem dentro do `.exe`, e 
 
 ### Cópia na rede
 
-A cópia é completa: registros, fotos e relatórios, em até 5 servidores públicos (as fotos e os PDFs, em 3). Ela sobrevive a desinstalar o programa e à perda dos dois computadores.
+A cópia é completa: registros, fotos e relatórios, em até 4 servidores públicos. Ela sobrevive a desinstalar o programa e à perda dos dois computadores.
 
 - **Para recuperar é preciso o código de conexão e a senha.** Salve a ficha de recuperação em Sócios, imprima e guarde fora do computador. Sem o código, ninguém abre a cópia, nem quem fez o programa.
 - **Só a senha não basta, de propósito.** As publicações são visíveis a todos, e uma senha curta poderia ser descoberta por tentativa. O código tem uma chave sorteada de 256 bits.
 - **Quem tiver o código consegue ler os dados**, mesmo sem a senha. A senha é exigida para entrar no programa e lançar.
 - **O que foi publicado não pode ser recolhido.** Se o código vazar, o que já está na rede fica legível para quem o tiver. Os servidores veem o endereço de internet, os horários e o volume.
-- **Os servidores são gratuitos e não garantem guardar para sempre.** O programa confere a cada 15 dias e publica de novo o que sumiu, enquanto houver um computador ligado. Para uma segunda garantia, use também a pasta compartilhada no OneDrive ou no Google Drive.
+- **Os servidores são gratuitos e não garantem guardar para sempre.** O programa confere no dia seguinte, depois a cada 7 dias, e publica de novo o que sumiu, enquanto houver um computador ligado. Para uma segunda garantia, use também a pasta compartilhada no OneDrive ou no Google Drive.
 - As fotos podem ter dados de outras pessoas. Mesmo cifradas, elas saem do país: avaliem com o advogado (LGPD, arts. 33 a 36). A cópia pode ser desligada em Sócios.
 
 ### Outros detalhes
