@@ -193,8 +193,8 @@ def auto(c, troca):
     def taxas():
         from app.main import pdf_teste
         e = os.path.join(c.casa, "extrato.pdf")
-        linhas = [("15/09/2026", ["Tarifa Avulsa Envio Pix", "14/09/2026"], "- R$ 3,10", "R$ 90,00"), ("10/09/2026", ["Tarifa Avulsa Envio Pix", "09/09/2026"], "- R$ 1,75", "R$ 93,10"),
-                  ("09/09/2026", ["Pix Enviado Ferragem", "Lima"], "- R$ 83,50", "R$ 94,85"), ("08/09/2026", ["Tarifa Avulsa Envio Pix", "07/09/2026"], "- R$ 2,80", "R$ 178,35")]
+        linhas = [("15/09/2026", ["Tarifa Avulsa Envio Pix", "14/09/2026"], "- R$ 3,10", "R$ 90,00"), ("10/09/2026", ["Tarifa Avulsa Envio Pix", "09/09/2026"], "- R$ 2,10", "R$ 93,10"),
+                  ("09/09/2026", ["Pix Enviado Ferragem", "Lima"], "- R$ 83,50", "R$ 95,20"), ("08/09/2026", ["Tarifa Avulsa Envio Pix", "07/09/2026"], "- R$ 3,40", "R$ 178,70")]
         with open(e, "wb") as f:
             f.write(pdf_teste(linhas))
         g.click("#o-taxas")
@@ -202,7 +202,7 @@ def auto(c, troca):
         c.aviso("2 taxas avulsas no rascunho, R$")
         c.livre()
         igual(g.locator("#o-linhas .lin").count(), len(CADERNO) + 2)
-        certo("7,45" in c.texto("#o-saldos"), c.texto("#o-saldos"))  # dos R$ 12,00 que faltavam, 4,55 eram taxas
+        certo("6,50" in c.texto("#o-saldos"), c.texto("#o-saldos"))  # dos R$ 12,00 que faltavam, 5,50 eram taxas
         g.evaluate("document.querySelectorAll('#o-linhas .lin')[2].scrollIntoView()")
         c.foto("taxas-no-rascunho")
         c.ir("banco")
@@ -211,7 +211,7 @@ def auto(c, troca):
         c.aviso("4 movimentos importados")
         c.livre()
         t = c.texto("#bk-taxas")
-        certo("1 taxa avulsa, R$" in t and "3,10" in t and "1,75" not in t, t)  # as do rascunho não são oferecidas de novo
+        certo("1 taxa avulsa, R$" in t and "3,10" in t and "2,10" not in t, t)  # as do rascunho não são oferecidas de novo
         c.foto("taxas-no-banco")
         g.click("#bk-taxas [data-t]")
         c.aviso("1 taxa avulsa no relatório de 09/2026")

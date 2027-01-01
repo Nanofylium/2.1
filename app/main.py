@@ -1050,7 +1050,7 @@ def autoteste(saida):
             assert lido["dados"]["total"] == 123456 and lido["dados"]["data"] == "2026-01-05" and lido["dados"]["chave"] == chave, lido
             assert extrato.ler_ofx(OFX_TESTE)[0]["itens"][0]["valor"] == -123456
             res["taxas"] = [t["valor"] for t in extrato.tarifas(extrato.ler(pdf_teste())[0])]
-            assert res["taxas"] == [280, 175, 175, 990], res
+            assert res["taxas"] == [340, 210, 210, 720], res
             r = api.registrar("compra", {"valor": 123456, "data": "2026-01-05", "quem": "Loja", "obra": "Obra",
                                          "forma": "Pix", "desc": "Cimento", "categoria": "Material", "nota": lido["dados"]["nota"]})
             assert r["ok"], r
@@ -1133,10 +1133,10 @@ def autoteste(saida):
 
 
 EXTRATO_TESTE = [  # inventado, no formato do Santander Empresas: o mais novo em cima
-    ("02/03/2026", ["Tarifa Avulsa Envio Pix"], "- R$ 9,90", "R$ 2.640,23"), ("27/02/2026", ["Pix Enviado Jardim Exemplo", "Ltda 17474354"], "- R$ 300,00", "R$ 2.650,13"),
-    ("27/02/2026", ["Tarifa Avulsa Envio Pix", "26/02/2026"], "- R$ 1,75", "R$ 2.950,13"), ("27/02/2026", ["Tarifa Avulsa Envio Pix", "25/02/2026"], "- R$ 1,75", "R$ 2.951,88"),
-    ("26/02/2026", ["Pix Recebido Escola Modelo"], "R$ 2.000,00", "R$ 2.953,63"), ("25/02/2026", ["Rendimento Liquido De", "Contamax 7000"], "R$ 0,03", "R$ 953,63"),
-    ("25/02/2026", ["Cesta de servicos mensal"], "- R$ 40,00", "R$ 953,60"), ("25/02/2026", ["Tarifa Avulsa Envio Pix", "24/02/2026"], "- R$ 2,80", "R$ 993,60"), ("24/02/2026", ["Pix Enviado Loja Exemplo"], "- R$ 48,00", "R$ 996,40")]
+    ("02/03/2026", ["Tarifa Avulsa Envio Pix"], "- R$ 7,20", "R$ 2.640,23"), ("27/02/2026", ["Pix Enviado Jardim Exemplo", "Ltda 90000001"], "- R$ 300,00", "R$ 2.647,43"),
+    ("27/02/2026", ["Tarifa Avulsa Envio Pix", "26/02/2026"], "- R$ 2,10", "R$ 2.947,43"), ("27/02/2026", ["Tarifa Avulsa Envio Pix", "25/02/2026"], "- R$ 2,10", "R$ 2.949,53"),
+    ("26/02/2026", ["Pix Recebido Escola Modelo"], "R$ 2.000,00", "R$ 2.951,63"), ("25/02/2026", ["Rendimento Liquido De", "Contamax 7000"], "R$ 0,05", "R$ 951,63"),
+    ("25/02/2026", ["Cesta de servicos mensal"], "- R$ 40,00", "R$ 951,58"), ("25/02/2026", ["Tarifa Avulsa Envio Pix", "24/02/2026"], "- R$ 3,40", "R$ 991,58"), ("24/02/2026", ["Pix Enviado Loja Exemplo"], "- R$ 65,00", "R$ 994,98")]
 
 
 def pdf_teste(linhas=EXTRATO_TESTE):
@@ -1144,7 +1144,7 @@ def pdf_teste(linhas=EXTRATO_TESTE):
     from reportlab.pdfgen import canvas
     s = io.BytesIO()
     c, y = canvas.Canvas(s), 800
-    for t in ("Aplicativo Santander Empresas", "EMPRESA DE EXEMPLO LTDA Agência: 0001 Conta: 130001234", "Períodos: 24/02/2026 a 02/03/2026 Data/Hora: 02/03/2026 as 17h20",
+    for t in ("Aplicativo Santander Empresas", "EMPRESA DE EXEMPLO LTDA Agência: 0001 Conta: 000001234", "Períodos: 24/02/2026 a 02/03/2026 Data/Hora: 02/03/2026 as 17h20",
               "Saldo disponível para uso: R$ 2.640,23", "ID_Conciliação Data Histórico Documento Valor (R$) Saldo (R$)"):
         c.drawString(40, y, t)
         y -= 16
