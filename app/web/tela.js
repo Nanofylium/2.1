@@ -334,7 +334,7 @@ $('b-ver').addEventListener('click', () => agir(async () => { await pinta(); toa
 /* ---------- auto: do manuscrito ao relatório ---------- */
 let parou = false, RAS = null, olhando = 0, rodava = '', salvando = 0, fotoAtual = '';
 const GB = b => (b / 1e9).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' GB';
-const FORMAS = ['Não informada', 'Pix', 'Transferência', 'Boleto', 'Dinheiro', 'Cheque', 'Cartão de débito', 'Cartão de crédito'];
+const FORMAS = ['Não informada', 'Pix', 'Débito em conta', 'Transferência', 'Boleto', 'Dinheiro', 'Cheque', 'Cartão de débito', 'Cartão de crédito'];
 async function auto() {
   clearTimeout(olhando);
   const e = await api('auto_estado');
@@ -408,7 +408,7 @@ function pintaLinhas() {
     const t = (k, v, mais = '') => `<input data-k="${k}" value="${esc(v)}" maxlength="200" ${mais}>`;
     const titulo = !x.data && !semData ? '<h3 class="sd">Sem data: informe o dia de cada uma</h3>' : '';
     semData ||= !x.data;
-    return titulo + `<div class="lin" data-i="${i}">${x.escrito ? `<p class="lido t"><b>Linha ${i + 1}, ${vista(x).toLowerCase()}.</b> ${x.so_nota ? 'Nota fiscal' : 'Lido no papel: ' + esc(x.escrito)}${x.nota && !x.so_nota ? `. Ligada à nota fiscal da ${qualFoto(x.nota).toLowerCase()}, contada uma vez só` : ''}</p>` : ''}` +
+    return titulo + `<div class="lin" data-i="${i}">${x.escrito ? `<p class="lido t"><b>Linha ${i + 1}, ${x.tarifa ? 'taxa do banco' : vista(x).toLowerCase()}.</b> ${x.so_nota ? 'Nota fiscal' : (x.tarifa ? 'Lido no extrato: ' : 'Lido no papel: ') + esc(x.escrito)}${x.nota && !x.so_nota ? `. Ligada à nota fiscal da ${qualFoto(x.nota).toLowerCase()}, contada uma vez só` : ''}</p>` : ''}` +
       (x.repetido ? `<div class="rep t"><p>${esc(x.repetido)} É o mesmo ou são dois?</p><span class="acoes"><button type="button" data-a="tira">É o mesmo, contar uma vez</button><button type="button" data-a="dois">São dois, manter</button></span></div>` : '') +
       (x.outra ? `<div class="rep t"><p>Na ${qualFoto(x.outra.foto).toLowerCase()} está ${mostra(x.outra)}. Qual está certo?</p><span class="acoes"><button type="button" data-a="outra">Usar ${mostra(x.outra)}</button></span></div>` : '') +
       c('tipo', 'Tipo', `<select data-k="tipo"><option value="entrada"${x.tipo === 'entrada' ? ' selected' : ''}>Entrada</option><option value="compra"${x.tipo === 'compra' ? ' selected' : ''}>Compra</option></select>`) +
@@ -485,6 +485,16 @@ $('o-meses').addEventListener('click', e => {
   if (m) agir(async () => { if (await api('auto_pdf', m, paraGravar())) toast('Rascunho salvo.'); }, 'o-err2');
 });
 $('b-auto').addEventListener('click', () => { location.hash = 'auto'; agir(async () => { const e = await api('auto_estado'); if (e.pronta && !e.etapa && !await api('auto_rascunho')) $('o-fotos').click(); }); });
+const taxas = n => `${n} ${n === 1 ? 'taxa avulsa' : 'taxas avulsas'}`;
+$('o-taxas').addEventListener('click', () => agir(async () => {
+  await guardaRascunho();
+  const r = await api('auto_taxas');
+  if (!r) return;
+  RAS = null;
+  await auto();
+  toast(!r.achadas ? 'Este extrato não tem taxas avulsas.' : (r.postas ? `${taxas(r.postas)} no rascunho, ${R(r.soma)}.` : 'Nenhuma taxa nova para esta folha.') +
+    (r.usadas ? ` ${r.usadas} já em outro relatório.` : '') + (r.outras ? ` ${r.outras} de outras datas, fora deste.` : ''));
+}, 'o-err'));
 $('o-outra').addEventListener('click', () => $('o-fotos').click());
 $('o-segue').addEventListener('click', () => agir(async () => { parou = false; await guardaRascunho(); await api('auto_continuar'); RAS = null; await auto(); }, 'o-err'));
 let certeza = '';
@@ -544,11 +554,15 @@ $('fo').addEventListener('submit', e => {
 let mov = null;
 const movimento = (m, i) => `<div class="row"><b>${esc(m.texto || 'Movimento sem descrição')}</b><span class="v">${m.valor > 0 ? '+ ' : '− '}${R(Math.abs(m.valor))}</span>` +
   `<small>${D(m.data)}${m.conta ? ', conta final ' + esc(m.conta) : ''}</small>` + (m.motivo ? `<small class="full">${esc(m.motivo.motivo)}, por ${esc(m.motivo.socio)}</small>` :
-  `<span class="acoes"><button data-d="${i}">${m.valor > 0 ? 'Registrar entrada' : 'Declarar'}</button><button data-j="${i}">Justificar</button></span>`) + '</div>';
+  `<span class="acoes">${m.tarifa ? '' : `<button data-d="${i}">${m.valor > 0 ? 'Registrar entrada' : 'Declarar'}</button>`}<button data-j="${i}">Justificar</button></span>`) + '</div>';
 function banco() {
   const b = P.banco;
   $('bk-res').innerHTML = b ? `<p class="${b.pendentes.length ? 'bad' : 'ok'}"><b>${b.conferidos} de ${b.total} movimentos conferem.</b> ${b.pendentes.length ? b.pendentes.length + ' sem declaração.' : 'Nada pendente.'}${b.semBanco.length ? ' Lançamentos que não aparecem no extrato: ' + b.semBanco.join(', ') + '.' : ''}</p>` : '';
   $('bk-pend').innerHTML = b?.pendentes.slice(0, 200).map(movimento).join('') || `<p class="soft">${b ? 'Tudo declarado ou justificado.' : 'Importe um extrato para comparar.'}</p>`;
+  const meses = {};
+  P.taxas.forEach(t => (meses[t.dia.slice(0, 7)] ||= []).push(t));
+  $('bk-taxas').innerHTML = Object.keys(meses).length ? '<h2>Taxas avulsas</h2><p class="soft">Cada taxa entra no relatório do dia da operação que a gerou, uma vez só. Se o mês já foi assinado, entra no dia da cobrança.</p>' + Object.entries(meses).map(([m, l]) =>
+    `<div class="rel"><b>${nomeMes(m)}</b><p>${taxas(l.length)}, ${R(l.reduce((s, t) => s + t.valor, 0))}: ${l.map(t => `${R(t.valor)} em ${D(t.dia)}${t.certo ? '' : ' (dia provável)'}`).join(', ')}.</p><div class="act" style="margin:0"><button data-t="${m}">Pôr no relatório de ${nomeMes(m).toLowerCase()}</button></div></div>`).join('') : '';
   $('bk-just').innerHTML = b?.justificados.map(movimento).join('') || '<p class="soft">Nenhum.</p>';
   $('bk-ext').innerHTML = P.extratos.map(e => `<div class="row"><b>${D(e.inicio)} a ${D(e.fim)}</b><span></span><small>${[e.banco && 'banco ' + esc(e.banco), e.conta && 'conta final ' + esc(e.conta), 'importado por ' + esc(e.socio) + ' em ' + quando(e.em)].filter(Boolean).join(', ')}</small></div>`).join('') || '<p class="soft">Nenhum.</p>';
 }
@@ -564,6 +578,10 @@ $('b-ofx').addEventListener('click', () => agir(async () => {
   toast(`${n} movimentos importados.`);
   await enviar();
 }));
+$('bk-taxas').addEventListener('click', e => {
+  const m = e.target.dataset.t;
+  if (m) agir(async () => { const n = await api('lancar_taxas', m); await pinta(); toast(`${taxas(n)} no relatório de ${nomeMes(m).toLowerCase()}.`); await enviar(); });
+});
 $('bk-pend').addEventListener('click', e => {
   const j = e.target.closest('[data-j]'), d = e.target.closest('[data-d]');
   if (j) {

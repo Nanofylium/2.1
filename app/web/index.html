@@ -25,7 +25,7 @@
  <div id="o-anda" role="status" hidden><h2 style="margin-top:26px" id="o-que"></h2><div class="barra"><i id="o-barra"></i></div><p class="soft" id="o-det"></p><button id="o-para">Cancelar</button></div>
  <p class="err" id="o-err" role="alert"></p>
  <form id="fo" novalidate hidden><div class="w"><h2>Confira com a foto</h2><p id="o-falta"></p></div>
-  <div id="o-folhas"></div><div id="o-saldos"></div><div class="act" style="margin:14px 0 0"><button type="button" id="o-outra">Acrescentar fotos</button><button type="button" id="o-segue" hidden>Continuar a leitura</button></div>
+  <div id="o-folhas"></div><div id="o-saldos"></div><div class="act" style="margin:14px 0 0"><button type="button" id="o-outra">Acrescentar fotos</button><button type="button" id="o-taxas">Pôr taxas do extrato</button><button type="button" id="o-segue" hidden>Continuar a leitura</button></div>
   <div class="par"><div class="papel"><button type="button" id="o-zoom" aria-label="Ampliar a foto"><img id="o-img" alt="Foto do manuscrito"></button><small class="soft"><b id="o-qual"></b> Clique para ampliar.</small></div>
   <div><label>Obra, para as linhas que não dizem qual<input id="o-obra" list="obras" maxlength="200"></label><div id="o-linhas"></div><button type="button" id="o-mais">Adicionar linha</button></div></div>
   <div class="w sep"><h2>Rascunho dos relatórios</h2><p class="soft" id="o-fora"></p><div id="o-meses"></div></div>
@@ -61,8 +61,8 @@
  <div class="bar"><button id="b-ver">Verificar histórico</button></div>
  <div class="bar"><label>Buscar<input id="h-q" type="search" placeholder="Fornecedor, empresa, obra"></label><label>Mostrar<select id="h-t"><option value="">Tudo</option><option value="entrada">Entradas</option><option value="compra">Compras</option><option value="correcao">Correções</option></select></label><label>Sócio<select id="h-s"><option value="">Os dois</option></select></label></div>
  <div id="lista"></div></section>
-<section id="v-banco" hidden><h1>Banco</h1><p class="soft">Compare o extrato da conta com o que os sócios declararam. No site do banco, exporte o extrato em OFX (às vezes aparece como Money).</p>
- <div class="act" style="margin:0 0 24px"><button class="pri" id="b-ofx">Importar extrato</button></div><div id="bk-res"></div><h2>Sem declaração</h2><div id="bk-pend"></div>
+<section id="v-banco" hidden><h1>Banco</h1><p class="soft">Compare o extrato da conta com o que os sócios declararam. No site do banco, exporte o extrato em OFX (às vezes aparece como Money). O PDF do Santander Empresas também serve.</p>
+ <div class="act" style="margin:0 0 24px"><button class="pri" id="b-ofx">Importar extrato</button></div><div id="bk-res"></div><div id="bk-taxas" style="margin-bottom:28px"></div><h2>Sem declaração</h2><div id="bk-pend"></div>
  <div class="sep"><h2>Justificados</h2><div id="bk-just"></div></div><div class="sep"><h2>Extratos importados</h2><div id="bk-ext"></div></div></section>
 <section id="v-livro" hidden><h1>Livro-caixa</h1><p class="soft">Gera o movimento do mês em ordem de data, com saldo anterior, correções e saldo final, para entregar ao contador.</p>
  <form id="fl" novalidate><label class="w">Mês<input type="month" id="r-mes"></label><p class="err w" id="r-err" role="alert"></p><div class="act w" style="margin:0"><button class="pri">Salvar em PDF</button><button type="button" id="r-csv">Salvar planilha CSV</button></div></form>

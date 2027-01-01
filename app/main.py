@@ -122,7 +122,7 @@ class Api:
             "alertas": conferencia.alertas(l, banco), "banco": banco, "analise": analista.analisar(l),
             "extratos": [{k: e[k] for k in ("banco", "conta", "inicio", "fim", "socio", "em")} for e in extratos], "falhas": self._livro.verificar(),
             "incidentes": self._livro.incidentes(), "pasta": self._livro._config("pasta", ""), "nuvem": bool(self._nuvem.codigo()),
-            "servidor": self._situacao(),
+            "servidor": self._situacao(), "taxas": self._taxas_livres(banco["pendentes"]) if banco else [],
             "ficha": bool(self._livro._config("ficha", "")), "razao": self._livro.dados_empresa()["razao"], "cnpj": documentos.formatar(self._livro.dados_empresa()["cnpj"]),
         }
 
@@ -169,6 +169,7 @@ class Api:
         dados = dict(dados)
         dados.pop("lido", None)
         dados.pop("manuscrito", None)
+        dados.pop("tarifa", None)
         if tipo == "compra" and dados.get("nota"):
             if dados["nota"] not in self._leituras:
                 raise Erro("Escolha a foto da nota de novo.")
@@ -306,6 +307,7 @@ class Api:
                     folhas.folha(r, h).update(estado="ruim", aviso=erro)
                 else:
                     folhas.acrescentar(r, h, {**lido, "escura": leitor.escura(self._foto_do_rascunho(h, eu))})
+                    self._por_tarifas(r, self._livro.do_tipo("extrato"), de_novo=False)
                 self._guardar_rascunho(r, eu)
         if fila:
             self._ia.ler(fila, pronto)
@@ -323,6 +325,27 @@ class Api:
             folhas.acrescentar_nota(r, h, lido)
             self._guardar_rascunho(r, eu)
             return True
+
+    def _por_tarifas(self, r, extratos, de_novo=True):
+        taxas = {t["codigo"]: t for e in extratos for t in extrato.tarifas(e)}
+        # conta como usada também a taxa que o sócio lançou à mão, sem o extrato
+        usadas = set(taxas) - {m["tarifa"] for m in extrato.conferir(self._livro.lancamentos(), [{"hash": "", **e} for e in extratos], [])["pendentes"]}
+        return folhas.por_tarifas(r, taxas.values(), usadas, {c["mes"] for c in self._livro.do_tipo("ciencia")}, de_novo)
+
+    @ponte
+    def auto_taxas(self):
+        """Lê um extrato e põe no rascunho só as taxas do período da folha. O extrato em si não é gravado."""
+        self._logado()
+        contas = self._abrir_extrato()
+        if contas is None:
+            return None
+        with self._auto:
+            r = self._rascunho()
+            if not r or not folhas.periodo(r)[0]:
+                raise Erro("Leia a folha antes: as taxas entram pelas datas dela.")
+            conta = self._por_tarifas(r, contas)
+            self._guardar_rascunho(r)
+        return {**conta, "achadas": sum(len(extrato.tarifas(e)) for e in contas)}
 
     @ponte
     def auto_continuar(self):
@@ -375,7 +398,7 @@ class Api:
         for n, x in enumerate(itens, 1):
             tipo = x.get("tipo")
             d = {k: x.get(k) for k in ("valor", "data", "quem", "obra", "forma", "categoria", "desc")}
-            d.update({k: x[k] for k in ("doc", "cnpj") if x.get(k)})
+            d.update({k: x[k] for k in ("doc", "cnpj", "tarifa") if x.get(k)})
             try:
                 if tipo not in ("entrada", "compra"):
                     raise Erro("Escolha entrada ou compra.")
@@ -474,17 +497,42 @@ class Api:
         self._guardar_rascunho(None)
 
     # ---------- banco ----------
-    @ponte
-    def importar_extrato(self):
-        self._logado()
+    def _abrir_extrato(self):
         import webview
-        c = self._dialogo(webview.FileDialog.OPEN, file_types=("Extrato do banco (*.ofx)",))
+        c = self._dialogo(webview.FileDialog.OPEN, file_types=("Extrato do banco (*.ofx;*.pdf)",))
         if not c:
             return None
         if os.path.getsize(c) > extrato.TAMANHO_MAXIMO:
             raise Erro("O extrato é grande demais. Exporte um período menor.")
         with open(c, "rb") as f:
-            contas = extrato.ler_ofx(f.read())
+            return extrato.ler(f.read())
+
+    def _taxas_livres(self, pendentes=None):
+        """Taxas dos extratos importados que ainda não estão em nenhum relatório, com o mês em que entrariam."""
+        extratos = self._livro.do_tipo("extrato")
+        if pendentes is None:
+            pendentes = extrato.conferir(self._livro.lancamentos(), extratos, self._livro.do_tipo("justificativa"))["pendentes"]
+        livres = {m["tarifa"] for m in pendentes} - {x.get("tarifa") for x in (self._rascunho() or {"itens": []})["itens"]}
+        fechados = {c["mes"] for c in self._livro.do_tipo("ciencia")}
+        saida = {t["codigo"]: {**t, "dia": t["cobrada"] if t["dia"][:7] in fechados else t["dia"]} for e in extratos for t in extrato.tarifas(e) if t["codigo"] in livres}
+        return sorted(saida.values(), key=lambda t: t["dia"])
+
+    @ponte
+    def lancar_taxas(self, mes):
+        """Põe no relatório do mês as taxas dele. Cada uma só pode entrar uma vez."""
+        self._logado()
+        novas = [("compra", limpar("compra", {"data": t["dia"], **folhas.da_tarifa(t)})) for t in self._taxas_livres() if t["dia"][:7] == mes]
+        if not novas:
+            raise Erro("Não há taxas novas nesse mês.")
+        self._livro.registrar_varios(novas)
+        return len(novas)
+
+    @ponte
+    def importar_extrato(self):
+        self._logado()
+        contas = self._abrir_extrato()
+        if contas is None:
+            return None
         novos, repetido = 0, None
         for e in contas:
             try:
@@ -1001,6 +1049,8 @@ def autoteste(saida):
             res["lido"] = lido
             assert lido["dados"]["total"] == 123456 and lido["dados"]["data"] == "2026-01-05" and lido["dados"]["chave"] == chave, lido
             assert extrato.ler_ofx(OFX_TESTE)[0]["itens"][0]["valor"] == -123456
+            res["taxas"] = [t["valor"] for t in extrato.tarifas(extrato.ler(pdf_teste())[0])]
+            assert res["taxas"] == [280, 175, 175, 990], res
             r = api.registrar("compra", {"valor": 123456, "data": "2026-01-05", "quem": "Loja", "obra": "Obra",
                                          "forma": "Pix", "desc": "Cimento", "categoria": "Material", "nota": lido["dados"]["nota"]})
             assert r["ok"], r
@@ -1080,6 +1130,36 @@ def autoteste(saida):
     with open(saida, "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False)
     return 0 if res["ok"] else 1
+
+
+EXTRATO_TESTE = [  # inventado, no formato do Santander Empresas: o mais novo em cima
+    ("02/03/2026", ["Tarifa Avulsa Envio Pix"], "- R$ 9,90", "R$ 2.640,23"), ("27/02/2026", ["Pix Enviado Jardim Exemplo", "Ltda 17474354"], "- R$ 300,00", "R$ 2.650,13"),
+    ("27/02/2026", ["Tarifa Avulsa Envio Pix", "26/02/2026"], "- R$ 1,75", "R$ 2.950,13"), ("27/02/2026", ["Tarifa Avulsa Envio Pix", "25/02/2026"], "- R$ 1,75", "R$ 2.951,88"),
+    ("26/02/2026", ["Pix Recebido Escola Modelo"], "R$ 2.000,00", "R$ 2.953,63"), ("25/02/2026", ["Rendimento Liquido De", "Contamax 7000"], "R$ 0,03", "R$ 953,63"),
+    ("25/02/2026", ["Cesta de servicos mensal"], "- R$ 40,00", "R$ 953,60"), ("25/02/2026", ["Tarifa Avulsa Envio Pix", "24/02/2026"], "- R$ 2,80", "R$ 993,60"), ("24/02/2026", ["Pix Enviado Loja Exemplo"], "- R$ 48,00", "R$ 996,40")]
+
+
+def pdf_teste(linhas=EXTRATO_TESTE):
+    import io
+    from reportlab.pdfgen import canvas
+    s = io.BytesIO()
+    c, y = canvas.Canvas(s), 800
+    for t in ("Aplicativo Santander Empresas", "EMPRESA DE EXEMPLO LTDA Agência: 0001 Conta: 130001234", "Períodos: 24/02/2026 a 02/03/2026 Data/Hora: 02/03/2026 as 17h20",
+              "Saldo disponível para uso: R$ 2.640,23", "ID_Conciliação Data Histórico Documento Valor (R$) Saldo (R$)"):
+        c.drawString(40, y, t)
+        y -= 16
+    for dia, textos, valor, saldo in linhas:
+        for i, t in enumerate(textos):
+            c.drawString(40, y, (dia + " " if not i else "") + t + (f" {valor} {saldo}" if i == len(textos) - 1 else ""))
+            y -= 16
+        if y < 600:
+            c.drawString(300, 20, "1/2")
+            c.showPage()
+            y = 800
+    c.drawString(40, y, "Saldo de ContaMax R$ 2.640,23")
+    c.drawString(40, y - 16, "A - Saldo de Conta Corrente R$ 0,00")
+    c.save()
+    return s.getvalue()
 
 
 def _tela_pequena():

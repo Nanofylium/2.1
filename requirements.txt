@@ -14,3 +14,4 @@ nostr-sdk==0.45.2
 zxing-cpp==3.2.2
 pyHanko==0.38.2
 pyhanko-certvalidator==0.33.2
+pypdfium2==5.16.1

@@ -100,7 +100,7 @@ def _casar_notas(r):
     for n in [x for x in r["itens"] if x.get("so_nota")]:
         perto = []
         for x in r["itens"]:
-            if x["tipo"] == "compra" and not x.get("nota") and x["valor"] and x["valor"] == n["valor"]:
+            if x["tipo"] == "compra" and not x.get("nota") and not x.get("tarifa") and x["valor"] and x["valor"] == n["valor"]:
                 longe = abs((date.fromisoformat(x["data"]) - date.fromisoformat(n["data"])).days) if x["data"] and n["data"] else 3
                 if longe <= 7:
                     perto.append((longe, x))
@@ -177,7 +177,7 @@ def tirar(r, foto):
         if x.get("outra", {}).get("foto") == foto:
             x = {k: v for k, v in x.items() if k != "outra"}
         saida.append(x)
-    r["itens"] = saida
+    r["itens"] = saida if r["folhas"] else [x for x in saida if not x.get("tarifa")]
     for f in r["folhas"]:
         if f.get("de") == foto:  # a cópia passa a valer no lugar da que saiu
             r["itens"] = em_ordem(r["itens"] + f.pop("guardadas"))
@@ -195,11 +195,47 @@ def repetidos(r, lancamentos):
     for x in r["itens"]:
         k = (x["tipo"], x["data"], x["valor"])
         x["repetido"] = ""
+        if x.get("tarifa"):  # o código dela já impede contar duas vezes
+            continue
         if x["valor"] and x["data"]:
             if not x.get("distinto"):
                 x["repetido"] = vistos.get(k, "")
             vistos.setdefault(k, f"Mesmo dia e valor de outra linha ({x['quem'] or x['escrito']}), da {numero(r, x['foto'])}.")
     return r["itens"]
+
+
+def periodo(r):
+    """Primeiro e último dia da folha, contando os saldos escritos nela."""
+    dias = [x["data"] for x in r["itens"] if x["data"] and not x.get("tarifa")] + [s["data"] for f in r["folhas"] if f["estado"] == "lida" for s in f.get("saldos", []) if s["data"]]
+    return (min(dias), max(dias)) if dias else ("", "")
+
+
+def por_tarifas(r, taxas, usadas, fechados, de_novo=True):
+    """Põe no rascunho as taxas do extrato que são do período da folha. Devolve quantas entraram, a soma e por que as outras ficaram de fora."""
+    de, ate = periodo(r)
+    tem, conta = {x.get("tarifa") for x in r["itens"]}, {"postas": 0, "soma": 0, "outras": 0, "usadas": 0}
+    vistas = r.setdefault("taxas", [])
+    for t in taxas:
+        # mês que os sócios já assinaram não muda: a taxa fica no dia da cobrança
+        dia = t["cobrada"] if t["dia"][:7] in fechados else t["dia"]
+        if not de or not de <= dia <= ate:
+            conta["outras"] += 1
+        elif t["codigo"] in usadas:
+            conta["usadas"] += 1
+        elif t["codigo"] not in tem and (de_novo or t["codigo"] not in vistas):
+            tem.add(t["codigo"])
+            vistas.append(t["codigo"])
+            conta["postas"] += 1
+            conta["soma"] += t["valor"]
+            r["itens"].append({"foto": "", "escrito": f"{t['texto']}, R$ {reais(t['valor'])}, cobrada em {_dia(t['cobrada'])}", "tipo": "compra", "data": dia, "duvidas": [] if t["certo"] else ["data"], **da_tarifa(t)})
+    r["itens"] = em_ordem(r["itens"])
+    return conta
+
+
+def da_tarifa(t):
+    nome = re.sub(r"\s*\d\d/\d\d/\d{4}", "", t["texto"]).strip()[:120]
+    return {"valor": t["valor"], "quem": t["banco"], "desc": f"{nome}, cobrada em {_dia(t['cobrada'])}", "obra": "Taxas do banco", "categoria": "Tarifa bancária",
+            "forma": "Débito em conta", "tarifa": t["codigo"]}
 
 
 def saldo_inicial(r, lancamentos):

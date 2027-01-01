@@ -135,6 +135,14 @@ def _manuscrito(d):
     return {"manuscrito": v} if v else {}
 
 
+def _tarifa(d):
+    """Código da taxa no extrato. Prende a taxa a um só lançamento, e assim a um só relatório. Só entra no registro quando existe."""
+    v = d.get("tarifa") or ""
+    if v and (not _hash_valido(v) or d.get("categoria") != "Tarifa bancária"):
+        raise Erro("Taxa do extrato inválida.")
+    return {"tarifa": v} if v else {}
+
+
 def _lido(v):
     """O que a leitura da nota encontrou, para o outro sócio também conferir."""
     if v is None:
@@ -177,7 +185,7 @@ def limpar(tipo, d):
             "forma": _texto(d, "forma", "forma de pagamento", 40), **_fiscal(d),
             "categoria": d["categoria"],
             "desc": _texto(d, "desc", "o que foi comprado", 500),
-            "nota": nota, "lido": _lido(d.get("lido")) if nota else None, **_manuscrito(d),
+            "nota": nota, "lido": _lido(d.get("lido")) if nota else None, **_manuscrito(d), **_tarifa(d),
         }
     if tipo == "correcao":
         if not _hash_valido(d.get("ref")):
@@ -447,10 +455,21 @@ class Livro:
     def registrar_varios(self, itens):
         """Entradas e compras já conferidas, todas ou nenhuma."""
         with self.trava, self._transacao():
+            usadas = self.tarifas()
             for tipo, d in itens:
+                if d.get("tarifa"):
+                    if d["tarifa"] in usadas:
+                        x = usadas[d["tarifa"]]
+                        raise Erro(f"Uma das taxas do extrato já está no relatório de {x['data'][5:7]}/{x['data'][:4]}, no lançamento {x['num']}. Tire a linha dela. Nada foi gravado." if x
+                                   else "A mesma taxa do extrato aparece em duas linhas. Nada foi gravado.")
+                    usadas[d["tarifa"]] = None
                 if tipo not in ("entrada", "compra") or d["data"] > date.today().isoformat() or any(d.get(k) and self.foto(d[k]) is None for k in ("manuscrito", "nota")):
                     raise Erro("Registro inválido.")
                 self._acrescentar(tipo, d)
+
+    def tarifas(self):
+        """Taxas do extrato que já estão em um relatório. Se o lançamento for anulado, a taxa fica livre de novo."""
+        return {x["tarifa"]: x for x in self.lancamentos() if x.get("tarifa") and x["atual"]}
 
     @staticmethod
     def _referencias(registros, relatorios):

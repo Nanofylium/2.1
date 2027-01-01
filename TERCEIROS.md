@@ -8,6 +8,7 @@
 | [cryptography](https://github.com/pyca/cryptography) | Assinaturas e senhas | Apache-2.0 ou BSD-3-Clause |
 | [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) | Lê o QR code e o código de barras da nota | Apache-2.0 |
 | [ofxparse](https://github.com/jseutter/ofxparse) | Lê o extrato do banco em OFX | MIT |
+| [pypdfium2](https://github.com/pypdfium2-team/pypdfium2), com o [PDFium](https://pdfium.googlesource.com/pdfium/) | Lê o extrato do banco em PDF | BSD-3-Clause e Apache-2.0 |
 | [Graphic Walker](https://github.com/Kanaries/graphic-walker) | Painel de BI | Apache-2.0 |
 | [PocketBase](https://github.com/pocketbase/pocketbase) | Banco de dados do servidor, dentro do `.exe` ou alugado | MIT |
 | [iroh](https://github.com/n0-computer/iroh) | Liga os computadores dos sócios sem servidor alugado | MIT ou Apache-2.0 |

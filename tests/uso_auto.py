@@ -190,6 +190,36 @@ def auto(c, troca):
         return f"{sum(y[3].lower() in x[3].lower() for x, y in zip(lido, CADERNO))} de 5 nomes certos. {t}"
     p("Ler um caderno com saldos e avisar que a conta não fecha", caderno)
 
+    def taxas():
+        from app.main import pdf_teste
+        e = os.path.join(c.casa, "extrato.pdf")
+        linhas = [("15/09/2026", ["Tarifa Avulsa Envio Pix", "14/09/2026"], "- R$ 3,10", "R$ 90,00"), ("10/09/2026", ["Tarifa Avulsa Envio Pix", "09/09/2026"], "- R$ 1,75", "R$ 93,10"),
+                  ("09/09/2026", ["Pix Enviado Ferragem", "Lima"], "- R$ 83,50", "R$ 94,85"), ("08/09/2026", ["Tarifa Avulsa Envio Pix", "07/09/2026"], "- R$ 2,80", "R$ 178,35")]
+        with open(e, "wb") as f:
+            f.write(pdf_teste(linhas))
+        g.click("#o-taxas")
+        c.dialogo(e)
+        c.aviso("2 taxas avulsas no rascunho, R$")
+        c.livre()
+        igual(g.locator("#o-linhas .lin").count(), len(CADERNO) + 2)
+        certo("7,45" in c.texto("#o-saldos"), c.texto("#o-saldos"))  # dos R$ 12,00 que faltavam, 4,55 eram taxas
+        g.evaluate("document.querySelectorAll('#o-linhas .lin')[2].scrollIntoView()")
+        c.foto("taxas-no-rascunho")
+        c.ir("banco")
+        g.click("#b-ofx")
+        c.dialogo(e)
+        c.aviso("4 movimentos importados")
+        c.livre()
+        t = c.texto("#bk-taxas")
+        certo("1 taxa avulsa, R$" in t and "3,10" in t and "1,75" not in t, t)  # as do rascunho não são oferecidas de novo
+        c.foto("taxas-no-banco")
+        g.click("#bk-taxas [data-t]")
+        c.aviso("1 taxa avulsa no relatório de 09/2026")
+        c.livre()
+        igual(c.texto("#bk-taxas"), "")
+        return t
+    p("Pôr as taxas do extrato só no relatório da folha", taxas)
+
 
 if __name__ == "__main__":
     U.PAPEIS["auto"] = auto
