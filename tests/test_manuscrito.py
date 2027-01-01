@@ -188,3 +188,13 @@ def test_titulo_da_folha_completa_a_data():
     assert x["data"] == "2026-07-05" and "data" not in x["duvidas"]
     (x,) = M.rascunho(lidos[1:], [], "f", HOJE, "julho 2020")
     assert x["data"] == "2020-07-05" and "data" in x["duvidas"]
+
+
+def test_folha_desarrumada_usa_o_titulo_de_cada_parte():
+    assert M.dia("dia 3", HOJE, "Obra Sol, setembro 2026 ") == ("2026-09-03", True)
+    assert M.dia("3 de out", HOJE, "setembro 2026") == ("2026-10-03", True)
+    assert M.dia("31 set", HOJE, "2026") == ("", False) and M.dia("7", HOJE, "Obra Sol") == ("", False)
+    x, y = M.rascunho([linha(secao="Outubro 2026", escrito="Outubro 2026"), linha(secao="Outubro 2026", escrito="5/10 areia 90,00", data="5/10", valor="90,00"),
+                       linha(secao="Setembro 2026", escrito="12 cal 30,00", data="12", valor="30,00")], [], "f", HOJE, "Caixa")
+    assert (x["data"], y["data"]) == ("2026-10-05", "2026-09-12") and "data" not in x["duvidas"] + y["duvidas"]
+    assert M.em_ordem([x, y]) == [y, x] and y["escrito"] == "Setembro 2026: 12 cal 30,00"

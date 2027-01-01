@@ -38,22 +38,25 @@ MEMORIA = 7 * 10**9
 CERTEZA = 0.9  # abaixo disto, o campo aparece destacado
 FORMAS = ("Pix", "Transferência", "Boleto", "Dinheiro", "Cheque", "Cartão de débito", "Cartão de crédito")
 SEM_FORMA = "Não informada"
+MESES = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
 
 _T = {"type": "string"}
-CAMPOS = ("escrito", "data", "tipo", "quem", "descricao", "obra", "categoria", "forma", "valor")
+CAMPOS = ("secao", "escrito", "data", "tipo", "quem", "descricao", "obra", "categoria", "forma", "valor")
 ESQUEMA = {"type": "object", "required": ["titulo", "lancamentos"], "properties": {"titulo": _T, "lancamentos": {"type": "array", "items": {
     "type": "object", "required": list(CAMPOS), "properties": {
         **{c: _T for c in CAMPOS}, "tipo": {"enum": ["entrada", "compra", "incerto"]},
         "categoria": {"enum": [*CATEGORIAS, ""]}, "forma": {"enum": [*FORMAS, ""]}}}}}}
 PEDIDO = """A foto mostra um manuscrito com o controle de dinheiro de uma pequena empresa de construção, em português do Brasil.
-Em titulo, copie o que está escrito no alto da folha, como o mês e o ano. Se não houver, deixe vazio.
-Em lancamentos, copie cada linha que tem um valor, na ordem do papel. Não invente, não some e não pule linhas. O título e os totais não são lançamentos.
+A folha pode estar desarrumada: partes em lugares diferentes, duas colunas, setas, anotações na margem ou tortas. Procure na folha inteira e leia uma parte de cada vez.
+Em titulo, copie o título geral da folha, como o mês e o ano. Se não houver, deixe vazio.
+Em lancamentos, ponha cada anotação que tem um valor, uma vez só. Não invente, não some e não pule nenhuma. Títulos e totais não são lançamentos.
+- secao: o título da parte da folha em que a anotação está, como o mês ou a obra. Se não houver, deixe vazio.
 - escrito: a linha inteira, exatamente como está no papel.
-- data: dia/mês/ano. Se o ano ou o mês só aparece no título, use o do título. Se não der para saber, deixe vazio.
+- data: dia/mês/ano. Se o mês ou o ano só aparece no título da parte ou da folha, use o de lá. Se não der para saber, deixe vazio.
 - tipo: "entrada" para dinheiro que a empresa recebeu; "compra" para dinheiro que saiu; "incerto" se não der para saber.
 - quem: a pessoa, loja ou empresa que pagou ou recebeu.
 - descricao: o que foi comprado ou o motivo.
-- obra: a obra ou o serviço, se estiver escrito. Senão, vazio.
+- obra: a obra ou o serviço, se estiver escrito na linha ou no título da parte. Senão, vazio.
 - categoria: o tipo de gasto, só para compra. Senão, vazio.
 - forma: como foi pago, se estiver escrito. Senão, vazio.
 - valor: o número exatamente como está escrito."""
@@ -74,6 +77,10 @@ def centavos(t):
 
 def dia(t, hoje, titulo=""):
     """(data, certa). Sem ano na linha, vale o do título; sem ele, a última vez que esse dia passou, e o sócio confere."""
+    mes = lambda s: next((n for n, k in enumerate(MESES, 1) if re.search(rf"\b({k}|{k[:3]})\b", _plano(s))), 0)
+    if so := re.fullmatch(r"\s*(?:dia\s*)?(\d{1,2})(?:\s*(?:de\s*)?([a-zç]{3,9})\.?)?\s*(?:(?:de\s*)?(20\d\d))?\s*", t or "", re.I):
+        n = mes(so[2] or titulo)  # "dia 3" ou "3 de setembro": o mês por extenso, aqui ou no título
+        t = f"{so[1]}/{n}" + (f"/{so[3]}" if so[3] else "") if n else ""
     m = re.fullmatch(r"\s*(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?:\s*[/.\-]\s*(\d{4}|\d{2}))?\s*", t or "")
     if not m:
         return "", False
@@ -96,7 +103,7 @@ def _certezas(pedacos):
         texto += p["token"]
     saida = []
     for m in re.finditer(r'"(%s)"\s*:\s*"((?:[^"\\]|\\.)*)"' % "|".join(CAMPOS), texto):
-        if m[1] == "escrito" or not saida:
+        if m[1] == CAMPOS[0] or not saida:
             saida.append({})
         saida[-1][m[1]] = min((2.718281828 ** p for a, p in pos if m.start(2) <= a < m.end(2)), default=1.0)
     return saida
@@ -114,9 +121,9 @@ def rascunho(lidos, certezas, foto, hoje, titulo=""):
         t = {c: str(x.get(c) or "").strip()[:200] for c in CAMPOS}
         if not any(t[c] for c in ("escrito", "data", "quem", "valor")):
             continue
-        if not re.search(r"\d", t["valor"]) and (not t["escrito"] or _plano(t["escrito"]) == _plano(titulo)):
+        if not re.search(r"\d", t["valor"]) and (not t["escrito"] or _plano(t["escrito"]) in (_plano(titulo), _plano(t["secao"]))):
             continue  # a IA às vezes repete o título como se fosse uma linha
-        valor, (data, certa) = centavos(t["valor"]), dia(t["data"], hoje, titulo)
+        valor, (data, certa) = centavos(t["valor"]), dia(t["data"], hoje, t["secao"] + " " + titulo)
         duvidas = {c for c, p in certeza.items() if p < CERTEZA}
         # o valor e o dia têm de aparecer na cópia da linha; se não aparecem, uma das duas leituras está errada
         so = lambda v: re.sub(r"\D", "", v)
@@ -132,7 +139,8 @@ def rascunho(lidos, certezas, foto, hoje, titulo=""):
         if tipo == "compra" and not t["descricao"]:
             duvidas.add("desc")
         nomes = {"descricao": "desc"}
-        saida.append({"foto": foto, "escrito": t["escrito"], "tipo": tipo, "data": data, "valor": valor, "quem": t["quem"], "desc": t["descricao"],
+        parte = t["secao"] + ": " if t["secao"] and _plano(t["secao"]) != _plano(titulo) else ""
+        saida.append({"foto": foto, "escrito": (parte + t["escrito"])[:300], "tipo": tipo, "data": data, "valor": valor, "quem": t["quem"], "desc": t["descricao"],
                       "obra": t["obra"] or (t["descricao"] if tipo == "entrada" else ""), "categoria": t["categoria"] if t["categoria"] in CATEGORIAS else "Outros",
                       "forma": t["forma"] if t["forma"] in FORMAS else SEM_FORMA,
                       "duvidas": sorted({nomes.get(d, d) for d in duvidas} & {"valor", "data", "tipo", "quem", "desc"})})
