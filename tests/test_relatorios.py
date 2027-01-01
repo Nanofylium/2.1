@@ -208,3 +208,17 @@ def test_horario_da_emissao_no_pdf():
     assert len(achado) == 2  # no alto e no rodapé da folha
     assert antes <= datetime.strptime(re.sub(r" \S+ ", " ", achado[0]), "%d/%m/%Y %H:%M:%S").replace(tzinfo=relatorio.BRASILIA) <= datetime.now(relatorio.BRASILIA)
     assert "Rascunho gerado em" in rascunho and "emitido" not in rascunho
+
+
+def test_pdf_soma_cada_dia_sem_juntar_as_compras():
+    import io
+    import pypdfium2
+    l = lambda dia, nome, entrada, saida, saldo: [dia, "selo", nome, "", "", "", "Ana", entrada, saida, saldo]
+    linhas = [l("05/01/2026", "Cliente", "2.000,00", "", "2.000,00"), l("05/01/2026", "Tinta", "", "1.100,50", "899,50"), l("05/01/2026", "Areia", "", "99,50", "800,00"),
+              l("06/01/2026", "Carreto", "", "50,00", "750,00"), l("06/01/2026", "Correção", "", "-10,00", "760,00")]
+    texto = lambda *a: "\n".join(p.get_textpage().get_text_range() for p in pypdfium2.PdfDocument(io.BytesIO(relatorio.em_pdf(*a, 2026, 1, "X", "")))).replace("\r", "")
+    t = texto(0, linhas, 76000)
+    assert all(x in t for x in ("Tinta", "Areia", "Carreto"))
+    assert "Total do dia 05/01/2026 2.000,00 1.200,00 800,00" in t and "Total do dia 06/01/2026 40,00 760,00" in t and "Total do mês 2.000,00 1.240,00" in t
+    assert "Total" not in texto(0, [], 0)
+    assert texto(0, linhas * 30, 0).count("Total do dia") == 60  # passa de uma folha para outra sem erro

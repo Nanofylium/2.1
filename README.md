@@ -17,7 +17,7 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 - **Horário da emissão:** cada PDF traz a data, a hora, o minuto e o segundo em que foi emitido, pelo relógio do computador, no horário de Brasília. O registro em blockchain é a prova independente da data.
 - **Blockchain:** cada relatório é registrado no Bitcoin pelo OpenTimestamps. Só sai um código embaralhado. A prova `.ots` pode ser conferida sem este programa.
 - **Assinatura digital:** o PDF pode ser assinado com certificado ICP-Brasil A1 ou pelo gov.br, fora do programa, e anexado.
-- **Livro-caixa do mês:** em PDF ou CSV, para o contador.
+- **Livro-caixa do mês:** em PDF ou CSV, para o contador. No PDF, cada compra fica em sua linha, com a soma do dia embaixo e o total do mês no fim. O CSV traz só os lançamentos, para as contas na planilha não somarem em dobro.
 - **Código da nota:** lê o QR code ou o código de barras e identifica quem emitiu, o número e o uso repetido da mesma nota. Não consulta a Receita.
 - **Banco:** compara o extrato OFX com o que foi declarado e mostra o que ficou de fora.
 - **Correção:** entra como novo registro. O original continua visível.
