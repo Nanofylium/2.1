@@ -1,0 +1,32 @@
+import difflib, io, json, os, subprocess, sys, tempfile, time
+from datetime import date
+from PIL import Image
+repo, arqs, parte = sys.argv[1], sys.argv[2:4], sys.argv[4]
+from app import manuscrito as M
+subprocess.run("curl -sSL -o l.tgz https://github.com/ggml-org/llama.cpp/releases/download/b13886/llama-b13886-bin-ubuntu-x64.tar.gz; mkdir l; tar xf l.tgz -C l; mkdir -p d/ia", shell=True, check=True)
+b = subprocess.run("find l -name llama-server", shell=True, capture_output=True, text=True).stdout.split()[0]; M._motor = lambda p: b
+ps = [subprocess.Popen(["curl", "-sSL", "--retry", "3", "-o", "d/ia/" + a, f"https://huggingface.co/{repo}/resolve/main/{a}"]) for a in arqs]; [p.wait() for p in ps]
+M.MODELO = {"nome": "", "arquivos": [{"nome": a, "tamanho": os.path.getsize("d/ia/" + a)} for a in arqs]}
+ia = M.IA("d"); porta, chave = ia._ligar()
+sem = lambda t: M._plano(t)
+g = json.load(open("t/gab.json")); tot = dict.fromkeys(("linhas", "achadas", "valor", "data", "tipo", "quem"), 0); calado = avisado = 0; letras = []; T = []
+def ler(img, esc):
+    s = io.BytesIO(); im = Image.open(img); im.thumbnail((int(im.width * esc), 9999)); im.save(s, "JPEG", quality=88); t = time.time(); r = ia._uma(porta, chave, "f", s.getvalue()); return r, time.time() - t
+M.date = type("D", (date,), {"today": classmethod(lambda c: date(2027, 1, 1))})
+ns = [n for n in g if n.startswith("nota")] if parte == "a" else [n for n in g if n.startswith("real")]
+for n in ns:
+    try: r, s = ler(f"t/{n}.jpg", 1)
+    except Exception as e: print(n, "ERRO", repr(e), flush=True); tot["linhas"] += len(g[n]); continue
+    r2 = []
+    if len(sys.argv) > 5: r2, s2 = ler(f"t/{n}.jpg", float(sys.argv[5])); print("seg2", round(s2))
+    T.append(round(s)); tot["linhas"] += len(g[n]); tot["achadas"] += len(r)
+    for i, (x, l) in enumerate(zip(r, g[n])):
+        rt = difflib.SequenceMatcher(None, sem(x["escrito"]), sem(l[3])); q = {"valor": x["valor"] == l[2], "data": x["data"] == l[1], "tipo": not l[0] or x["tipo"] == l[0], "quem": not l[0] or difflib.SequenceMatcher(None, sem(x["quem"]), sem(l[3])).ratio() > .8}
+        if not l[0]: letras.append(1 - sum(m.size for m in rt.get_matching_blocks()) / len(l[3]))
+        for k, v in q.items():
+            tot[k] += v
+            if not v: avisado += k in x["duvidas"]; calado += k not in x["duvidas"]
+        y = r2[i] if i < len(r2) else None
+        if not all(q.values()) or x["duvidas"] or not l[0]: print(n, i, [k for k in q if not q[k]], "DUV", x["duvidas"], "|", x["escrito"], "| certo:", l[1], l[2] / 100, l[3], "|| 2a:", y and (y["data"], y["valor"] / 100), flush=True)
+ia._desligar()
+print("NOTAS", repo, parte, tot, "erros avisados", avisado, "calados", calado, "letras perdidas", round(sum(letras) / max(1, len(letras)), 3), "s", T)

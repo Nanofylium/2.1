@@ -119,12 +119,20 @@ def _fiscal(d):
 
 
 def anexo(dados):
-    """Foto da nota ou PDF que acompanha o registro."""
-    return dados.get("nota") or dados.get("arquivo")
+    """Foto da nota, foto do manuscrito ou PDF que acompanha o registro."""
+    return dados.get("nota") or dados.get("arquivo") or dados.get("manuscrito")
 
 
 def _hash_valido(v):
     return isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
+
+
+def _manuscrito(d):
+    """Foto do papel de onde a IA tirou o lançamento. Só entra no registro quando existe."""
+    v = d.get("manuscrito") or ""
+    if v and (not _hash_valido(v) or d.get("nota")):
+        raise Erro("Foto do manuscrito inválida.")
+    return {"manuscrito": v} if v else {}
 
 
 def _lido(v):
@@ -154,7 +162,7 @@ def limpar(tipo, d):
             "valor": _valor(d, 1), "data": _data(d),
             "quem": _texto(d, "quem", "empresa que pagou"),
             "obra": _texto(d, "obra", "obra ou serviço"),
-            "forma": _texto(d, "forma", "forma de recebimento", 40), **_fiscal(d),
+            "forma": _texto(d, "forma", "forma de recebimento", 40), **_fiscal(d), **_manuscrito(d),
         }
     if tipo == "compra":
         nota = d.get("nota") or ""
@@ -169,7 +177,7 @@ def limpar(tipo, d):
             "forma": _texto(d, "forma", "forma de pagamento", 40), **_fiscal(d),
             "categoria": d["categoria"],
             "desc": _texto(d, "desc", "o que foi comprado", 500),
-            "nota": nota, "lido": _lido(d.get("lido")) if nota else None,
+            "nota": nota, "lido": _lido(d.get("lido")) if nota else None, **_manuscrito(d),
         }
     if tipo == "correcao":
         if not _hash_valido(d.get("ref")):
@@ -378,6 +386,8 @@ class Livro:
                 raise Erro("A data não pode ser no futuro.")
             if tipo == "compra" and limpo["nota"] and self.foto(limpo["nota"]) is None:
                 raise Erro("Foto da nota não encontrada.")
+            if limpo.get("manuscrito") and self.foto(limpo["manuscrito"]) is None:
+                raise Erro("Foto do manuscrito não encontrada.")
             if tipo == "correcao":
                 alvo = next((x for x in self.lancamentos() if x["hash"] == limpo["ref"] and x["tipo"] != "correcao"), None)
                 if not alvo:
@@ -402,6 +412,14 @@ class Livro:
                 if not e or limpo["item"] >= len(e["itens"]):
                     raise Erro("Movimento não encontrado.")
             return self._acrescentar(tipo, limpo)
+
+    def registrar_varios(self, itens):
+        """Entradas e compras já conferidas, todas ou nenhuma."""
+        with self.trava, self._transacao():
+            for tipo, d in itens:
+                if tipo not in ("entrada", "compra") or d["data"] > date.today().isoformat() or (d.get("manuscrito") and self.foto(d["manuscrito"]) is None):
+                    raise Erro("Registro inválido.")
+                self._acrescentar(tipo, d)
 
     @staticmethod
     def _referencias(registros, relatorios):

@@ -1,0 +1,377 @@
+"""Leitura de manuscritos por uma IA aberta que roda neste computador. A foto não sai daqui.
+
+O programa traz o motor (llama.cpp). O modelo pesa alguns gigabytes e é baixado uma vez, com conferência
+do SHA-256. A IA só escreve um rascunho: quem grava é o sócio, depois de conferir com a foto.
+"""
+import base64
+import ctypes
+import hashlib
+import json
+import logging
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+import zipfile
+from datetime import date
+
+from .livro import CATEGORIAS, VALOR_MAXIMO, Erro
+
+MODELO = {
+    "nome": "Qwen3.5-4B",
+    "arquivos": [],
+}
+PRAZO = 1800  # segundos por foto: um computador simples lê devagar
+MEMORIA = 7 * 10**9
+CERTEZA = 0.9  # abaixo disto, o campo aparece destacado
+FORMAS = ("Pix", "Transferência", "Boleto", "Dinheiro", "Cheque", "Cartão de débito", "Cartão de crédito")
+SEM_FORMA = "Não informada"
+
+_T = {"type": "string"}
+CAMPOS = ("escrito", "data", "tipo", "quem", "descricao", "obra", "categoria", "forma", "valor")
+ESQUEMA = {"type": "object", "required": ["titulo", "lancamentos"], "properties": {"titulo": _T, "lancamentos": {"type": "array", "items": {
+    "type": "object", "required": list(CAMPOS), "properties": {
+        **{c: _T for c in CAMPOS}, "tipo": {"enum": ["entrada", "compra", "incerto"]},
+        "categoria": {"enum": [*CATEGORIAS, ""]}, "forma": {"enum": [*FORMAS, ""]}}}}}}
+PEDIDO = """A foto mostra um manuscrito com o controle de dinheiro de uma pequena empresa de construção, em português do Brasil.
+Em titulo, copie o que está escrito no alto da folha, como o mês e o ano. Se não houver, deixe vazio.
+Em lancamentos, copie cada linha que tem um valor, na ordem do papel. Não invente, não some e não pule linhas. O título e os totais não são lançamentos.
+- escrito: a linha inteira, exatamente como está no papel.
+- data: dia/mês/ano. Se o ano ou o mês só aparece no título, use o do título. Se não der para saber, deixe vazio.
+- tipo: "entrada" para dinheiro que a empresa recebeu; "compra" para dinheiro que saiu; "incerto" se não der para saber.
+- quem: a pessoa, loja ou empresa que pagou ou recebeu.
+- descricao: o que foi comprado ou o motivo.
+- obra: a obra ou o serviço, se estiver escrito. Senão, vazio.
+- categoria: o tipo de gasto, só para compra. Senão, vazio.
+- forma: como foi pago, se estiver escrito. Senão, vazio.
+- valor: o número exatamente como está escrito."""
+
+
+# ---------- o que a IA escreveu vira rascunho ----------
+def centavos(t):
+    """Valor em centavos, ou 0 se o texto não for um número claro."""
+    mil = re.search(r"\d\s*mil\b", t or "", re.I)
+    t = re.sub(r"[^\d.,]", "", t or "").strip(".,")
+    m = re.fullmatch(r"(\d{1,3}(?:[.,]\d{3})+|\d+)(?:[.,](\d{1,2}))?", t)
+    if not m:
+        return 0
+    v = int(re.sub(r"\D", "", m[1])) * 100 + int((m[2] or "0").ljust(2, "0"))
+    v *= 1000 if mil else 1
+    return v if v <= VALOR_MAXIMO else 0
+
+
+def dia(t, hoje, titulo=""):
+    """(data, certa). Sem ano na linha, vale o do título; sem ele, a última vez que esse dia passou, e o sócio confere."""
+    m = re.fullmatch(r"\s*(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?:\s*[/.\-]\s*(\d{4}|\d{2}))?\s*", t or "")
+    if not m:
+        return "", False
+    escrito = m[3] or (re.findall(r"(?<!\d)20\d\d(?!\d)", titulo) or [""])[0]
+    for ano in ([int(escrito) + (2000 if len(escrito) == 2 else 0)] if escrito else [hoje.year, hoje.year - 1]):
+        try:
+            d = date(ano, int(m[2]), int(m[1]))
+        except ValueError:
+            continue
+        if date(2000, 1, 1) <= d <= hoje:
+            return d.isoformat(), bool(escrito) and (hoje - d).days < 400  # ano distante costuma ser leitura errada
+    return "", False
+
+
+def _certezas(pedacos):
+    """Menor certeza da IA em cada campo de cada lançamento, pelos pedaços de texto que ela escreveu."""
+    texto, pos = "", []
+    for p in pedacos:
+        pos.append((len(texto), p["logprob"]))
+        texto += p["token"]
+    saida = []
+    for m in re.finditer(r'"(%s)"\s*:\s*"((?:[^"\\]|\\.)*)"' % "|".join(CAMPOS), texto):
+        if m[1] == "escrito" or not saida:
+            saida.append({})
+        saida[-1][m[1]] = min((2.718281828 ** p for a, p in pos if m.start(2) <= a < m.end(2)), default=1.0)
+    return saida
+
+
+def _plano(t):
+    return "".join(c for c in unicodedata.normalize("NFD", t.casefold()) if unicodedata.category(c) != "Mn")
+
+
+def rascunho(lidos, certezas, foto, hoje, titulo=""):
+    """Lançamentos prontos para conferir. `duvidas` lista os campos que o sócio precisa olhar."""
+    saida = []
+    for i, x in enumerate(lidos):
+        certeza = certezas[i] if len(certezas) == len(lidos) else {}
+        t = {c: str(x.get(c) or "").strip()[:200] for c in CAMPOS}
+        if not any(t[c] for c in ("escrito", "data", "quem", "valor")):
+            continue
+        if not re.search(r"\d", t["valor"]) and (not t["escrito"] or _plano(t["escrito"]) == _plano(titulo)):
+            continue  # a IA às vezes repete o título como se fosse uma linha
+        valor, (data, certa) = centavos(t["valor"]), dia(t["data"], hoje, titulo)
+        duvidas = {c for c, p in certeza.items() if p < CERTEZA}
+        # o valor e o dia têm de aparecer na cópia da linha; se não aparecem, uma das duas leituras está errada
+        so = lambda v: re.sub(r"\D", "", v)
+        if not valor or so(t["valor"]) not in so(t["escrito"]) or "mil" in t["valor"].lower():
+            duvidas.add("valor")
+        if not certa or not re.search(r"(?<!\d)0?%d(?!\d)" % int(data[8:]), t["escrito"]):
+            duvidas.add("data")
+        tipo = t["tipo"] if t["tipo"] in ("entrada", "compra") else "compra"
+        if t["tipo"] not in ("entrada", "compra"):
+            duvidas.add("tipo")
+        if not t["quem"]:
+            duvidas.add("quem")
+        if tipo == "compra" and not t["descricao"]:
+            duvidas.add("desc")
+        nomes = {"descricao": "desc"}
+        saida.append({"foto": foto, "escrito": t["escrito"], "tipo": tipo, "data": data, "valor": valor, "quem": t["quem"], "desc": t["descricao"],
+                      "obra": t["obra"] or (t["descricao"] if tipo == "entrada" else ""), "categoria": t["categoria"] if t["categoria"] in CATEGORIAS else "Outros",
+                      "forma": t["forma"] if t["forma"] in FORMAS else SEM_FORMA,
+                      "duvidas": sorted({nomes.get(d, d) for d in duvidas} & {"valor", "data", "tipo", "quem", "desc"})})
+    return saida
+
+
+def em_ordem(itens):
+    """Ordem de data. Linha sem data fica logo depois da que vinha antes dela no papel."""
+    chave, ultima = [], ""
+    for i, x in enumerate(itens):
+        ultima = x["data"] or ultima
+        chave.append((ultima, i))
+    return [itens[i] for _, i in sorted(chave)]
+
+
+def repetidos(itens, lancamentos):
+    """Marca a linha que parece já estar no caixa ou aparece duas vezes."""
+    vistos = {(x["tipo"], x["data"], x["atual"]): f"Parece o lançamento {x['num']}, que já está no caixa." for x in lancamentos if x["tipo"] in ("entrada", "compra")}
+    for x in itens:
+        k = (x["tipo"], x["data"], x["valor"])
+        x["repetido"] = vistos.get(k, "") if x["valor"] and x["data"] else ""
+        if x["valor"] and x["data"]:
+            vistos.setdefault(k, "Há outra linha com o mesmo dia e valor.")
+    return itens
+
+
+# ---------- a IA ----------
+def _motor(pasta):
+    """Caminho do llama-server. Ele vem compactado dentro do programa e é aberto no primeiro uso."""
+    origem = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app", "ia", "motor.zip")
+    with open(origem, "rb") as f:
+        destino = os.path.join(pasta, "motor-" + hashlib.sha256(f.read()).hexdigest()[:12])
+    for velho in os.listdir(pasta):
+        if velho.startswith("motor-") and os.path.join(pasta, velho) != destino:
+            shutil.rmtree(os.path.join(pasta, velho), ignore_errors=True)
+    with zipfile.ZipFile(origem) as z:
+        # refaz o que faltar ou tiver mudado: o antivírus ou o usuário podem ter mexido
+        for i in z.infolist():
+            c = os.path.join(destino, os.path.basename(i.filename))
+            if i.is_dir():
+                continue
+            dados = z.read(i)
+            try:
+                with open(c, "rb") as f:
+                    igual = f.read() == dados
+            except OSError:
+                igual = False
+            if not igual:
+                os.makedirs(destino, exist_ok=True)
+                with open(c, "wb") as f:
+                    f.write(dados)
+    return os.path.join(destino, "llama-server.exe")
+
+
+def memoria():
+    """Memória instalada, em bytes. 0 se não der para saber."""
+    try:
+        if os.name == "nt":
+            class M(ctypes.Structure):
+                _fields_ = [("n", ctypes.c_ulong), ("uso", ctypes.c_ulong)] + [(f"v{i}", ctypes.c_ulonglong) for i in range(7)]
+            m = M()
+            m.n = ctypes.sizeof(m)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return m.v0
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+class IA:
+    def __init__(self, pasta):
+        self.pasta = os.path.join(pasta, "ia")
+        self._trava = threading.Lock()
+        self._parar = threading.Event()
+        self._fio = self._proc = None
+        self.etapa, self.erro, self.feito, self.total, self.foto = "", "", 0, 0, (0, 0)
+
+    def _caminho(self, a):
+        return os.path.join(self.pasta, a["nome"])
+
+    def pronta(self):
+        # o SHA-256 foi conferido ao baixar; aqui basta o tamanho, para a tela não esperar
+        return all(os.path.exists(self._caminho(a)) and os.path.getsize(self._caminho(a)) == a["tamanho"] for a in MODELO["arquivos"])
+
+    def estado(self):
+        return {"pronta": self.pronta(), "etapa": self.etapa, "erro": self.erro, "feito": self.feito, "foto": self.foto,
+                "total": self.total or sum(a["tamanho"] for a in MODELO["arquivos"]), "modelo": MODELO["nome"]}
+
+    def _comecar(self, etapa, f, *a):
+        with self._trava:
+            if self.etapa:
+                raise Erro("A IA já está trabalhando. Espere terminar.")
+            self.etapa, self.erro = etapa, ""
+            self._parar.clear()
+
+        def roda():
+            try:
+                f(*a)
+            except Erro as e:
+                self.erro = str(e)
+            except Exception:
+                logging.exception("falha na IA")
+                self.erro = "A IA parou com um erro. Tente de novo."
+            finally:
+                self.etapa = ""
+        self._fio = threading.Thread(target=roda, daemon=True)
+        self._fio.start()
+
+    def cancelar(self):
+        self._parar.set()
+        p = self._proc
+        if p:
+            p.kill()
+
+    # ---------- baixar ----------
+    def baixar(self):
+        self._comecar("baixando", self._baixar)
+
+    def _baixar(self):
+        os.makedirs(self.pasta, exist_ok=True)
+        self.total, self.feito = sum(a["tamanho"] for a in MODELO["arquivos"]), 0
+        falta = sum(a["tamanho"] for a in MODELO["arquivos"] if not os.path.exists(self._caminho(a)))
+        if shutil.disk_usage(self.pasta).free < falta + 10**9:
+            raise Erro(f"Falta espaço no disco. A IA precisa de {falta / 10**9 + 1:.0f} GB livres.")
+        for a in MODELO["arquivos"]:
+            self._um(a)
+
+    def _um(self, a):
+        fim, parte = self._caminho(a), self._caminho(a) + ".parte"
+        base = self.feito
+        if os.path.exists(fim) and os.path.getsize(fim) == a["tamanho"]:
+            self.feito = base + a["tamanho"]
+            return
+        for tentativa in range(6):
+            tem = os.path.getsize(parte) if os.path.exists(parte) else 0
+            if tem > a["tamanho"]:
+                os.remove(parte)
+                tem = 0
+            self.feito = base + tem
+            if tem == a["tamanho"]:
+                break
+            try:
+                r = urllib.request.Request(a["url"], headers={"User-Agent": "CaixaAJ", "Range": f"bytes={tem}-"})
+                with urllib.request.urlopen(r, timeout=60) as de, open(parte, "ab" if tem else "wb") as f:
+                    if tem and de.status != 206:  # o servidor mandou o arquivo inteiro
+                        f.truncate(0)
+                        self.feito = base
+                    while b := de.read(1 << 20):
+                        if self._parar.is_set():
+                            raise Erro("Download pausado. O que já veio está guardado.")
+                        f.write(b)
+                        self.feito += len(b)
+            except (OSError, urllib.error.URLError) as e:
+                logging.warning("download da IA: %s", e)
+                if self._parar.wait(min(2 ** tentativa, 20)):
+                    raise Erro("Download pausado. O que já veio está guardado.") from None
+        if not os.path.exists(parte) or os.path.getsize(parte) != a["tamanho"]:
+            raise Erro("A internet caiu durante o download. Tente de novo: ele continua de onde parou.")
+        h = hashlib.sha256()
+        with open(parte, "rb") as f:
+            while b := f.read(1 << 22):
+                h.update(b)
+        if h.hexdigest() != a["sha256"]:
+            os.remove(parte)
+            raise Erro("O arquivo da IA chegou com defeito e foi descartado. Tente de novo.")
+        os.replace(parte, fim)
+
+    # ---------- ler ----------
+    def ler(self, fotos, pronto):
+        """fotos: [(hash, jpeg)]. Chama pronto(itens) no fim, com tudo em ordem de data."""
+        if not self.pronta():
+            raise Erro("Baixe a IA antes de ler o manuscrito.")
+        if 0 < memoria() < MEMORIA:
+            raise Erro("Este computador tem pouca memória para a IA. Ela precisa de 8 GB. Use o computador do outro sócio ou preencha à mão.")
+        self._comecar("lendo", self._ler, fotos, pronto)
+
+    def _ler(self, fotos, pronto):
+        itens = []
+        porta, chave = self._ligar()
+        try:
+            for n, (h, jpeg) in enumerate(fotos, 1):
+                self.foto = (n, len(fotos))
+                itens += self._uma(porta, chave, h, jpeg)
+        finally:
+            self._desligar()
+        if self._parar.is_set():
+            raise Erro("Leitura cancelada.")
+        if not itens:
+            raise Erro("A IA não encontrou lançamentos nesta foto. Tente outra foto, de cima, com boa luz e a folha inteira.")
+        pronto(em_ordem(itens))
+
+    def _ligar(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            porta = s.getsockname()[1]
+        chave = secrets.token_hex(16)
+        modelo, olhos = (self._caminho(a) for a in MODELO["arquivos"])
+        registro = open(os.path.join(self.pasta, "motor.log"), "wb")
+        try:
+            self._proc = subprocess.Popen(
+                [_motor(self.pasta), "-m", modelo, "--mmproj", olhos, "-c", "8192", "-np", "1", "-t", str(max(2, min(8, (os.cpu_count() or 4) // 2 if (os.cpu_count() or 4) > 4 else os.cpu_count() or 4))),
+                 "--host", "127.0.0.1", "--port", str(porta), "--jinja", "--no-webui", "--cache-ram", "0"],
+                stdin=subprocess.DEVNULL, stdout=registro, stderr=subprocess.STDOUT, env={**os.environ, "LLAMA_API_KEY": chave},
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+        except OSError:
+            logging.exception("motor da IA")
+            raise Erro("Não consegui abrir a IA. O antivírus pode ter bloqueado.") from None
+        finally:
+            registro.close()
+        limite = time.monotonic() + 300
+        while time.monotonic() < limite and self._proc.poll() is None:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{porta}/health", timeout=3):
+                    return porta, chave
+            except OSError:
+                time.sleep(0.5)
+        self._desligar()
+        if self._parar.is_set():
+            raise Erro("Leitura cancelada.")
+        raise Erro("A IA não abriu neste computador. Pode faltar memória: feche outros programas e tente de novo.")
+
+    def _desligar(self):
+        p, self._proc = self._proc, None
+        if p:
+            p.kill()
+            p.wait(10)
+
+    def _uma(self, porta, chave, h, jpeg):
+        corpo = {"messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}, {"type": "text", "text": PEDIDO}]}],
+            "temperature": 0, "max_tokens": 5000, "logprobs": True, "top_logprobs": 1, "chat_template_kwargs": {"enable_thinking": False},
+            "response_format": {"type": "json_schema", "json_schema": {"name": "lancamentos", "schema": ESQUEMA, "strict": True}}}
+        r = urllib.request.Request(f"http://127.0.0.1:{porta}/v1/chat/completions", json.dumps(corpo).encode(),
+                                   {"Content-Type": "application/json", "Authorization": "Bearer " + chave})
+        try:
+            with urllib.request.urlopen(r, timeout=PRAZO) as x:
+                e = json.load(x)["choices"][0]
+        except OSError:
+            if self._parar.is_set():
+                raise Erro("Leitura cancelada.") from None
+            logging.exception("leitura do manuscrito")
+            raise Erro("A IA parou no meio da leitura. Feche outros programas e tente de novo.") from None
+        if e.get("finish_reason") == "length":
+            raise Erro("A folha tem linhas demais para uma foto só. Fotografe em partes.")
+        lido = json.loads(e["message"]["content"])
+        return rascunho(lido["lancamentos"], _certezas((e.get("logprobs") or {}).get("content") or []), h, date.today(), lido.get("titulo") or "")

@@ -59,6 +59,7 @@ pg = [x for x in n if x.endswith(".png") and "/pages/" in x and os.path.basename
 R.shuffle(pg)
 for i, p in enumerate(pg[:4]):
     im = Image.open(io.BytesIO(z.read(p))).convert("RGB"); print(p, im.size); im.thumbnail((1600, 2200)); im.save(f"t/pag{i}.jpg", quality=85); open(f"t/pag{i}.txt", "wb").write(z.read(p[:-4] + ".txt"))
+if __name__ != "__main__": raise_ = 1
 import base64
 for x in sorted(os.listdir("t")):
     if x.endswith(".jpg"):
