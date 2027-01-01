@@ -13,13 +13,21 @@ g = json.load(open("t/gab.json")); tot = dict.fromkeys(("linhas", "achadas", "va
 def ler(img, esc):
     s = io.BytesIO(); im = Image.open(img); im.thumbnail((int(im.width * esc), 9999)); im.save(s, "JPEG", quality=88); t = time.time(); r = ia._uma(porta, chave, "f", s.getvalue()); return r, time.time() - t
 M.date = type("D", (date,), {"today": classmethod(lambda c: date(2027, 1, 1))})
-ns = [n for n in g if n.startswith("nota")] if parte == "a" else [n for n in g if n.startswith("real")]
+ns = [n for n in g if n.startswith("nota")] if parte == "a" else [n for n in g if not n.startswith("nota")]
 for n in ns:
     try: r, s = ler(f"t/{n}.jpg", 1)
     except Exception as e: print(n, "ERRO", repr(e), flush=True); tot["linhas"] += len(g[n]); continue
     r2 = []
     if len(sys.argv) > 5: r2, s2 = ler(f"t/{n}.jpg", float(sys.argv[5])); print("seg2", round(s2))
     T.append(round(s)); tot["linhas"] += len(g[n]); tot["achadas"] += len(r)
+    if n.startswith("mix"):  # a ordem é livre: casa cada anotação com a linha mais parecida
+        falta = list(r); par = []
+        for l in g[n]:
+            k = max(falta, key=lambda x: 3 * (x["valor"] == l[2]) + 2 * (x["data"] == l[1]) + difflib.SequenceMatcher(None, sem(x["quem"]), sem(l[3])).ratio(), default=None)
+            if k is not None: falta.remove(k); par.append(k)
+            if k and len(l) > 4: print("OBRA", sem(l[4]) in sem(k["obra"]), k["obra"])
+        for x in falta: print("SOBRA", n, x)
+        r = par
     for i, (x, l) in enumerate(zip(r, g[n])):
         rt = difflib.SequenceMatcher(None, sem(x["escrito"]), sem(l[3])); q = {"valor": x["valor"] == l[2], "data": x["data"] == l[1], "tipo": not l[0] or x["tipo"] == l[0], "quem": not l[0] or difflib.SequenceMatcher(None, sem(x["quem"]), sem(l[3])).ratio() > .8}
         if not l[0]: letras.append(1 - sum(m.size for m in rt.get_matching_blocks()) / len(l[3]))
