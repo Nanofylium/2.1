@@ -3,8 +3,23 @@ on: {push: {}}
 permissions: {contents: read}
 jobs:
   hash:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: windows-latest
+    timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
-      - run: python3 hash.py
+      - shell: pwsh
+        run: |
+          curl.exe -sSL -o l.zip https://github.com/ggml-org/llama.cpp/releases/download/b13886/llama-b13886-bin-win-cpu-x64.zip
+          Expand-Archive l.zip l; mkdir m | Out-Null
+          Get-ChildItem l -Recurse -File | Where-Object { $_.Name -match '^(llama-server\.exe|llama-server-impl\.dll|llama-common\.dll|llama\.dll|mtmd\.dll|ggml\.dll|ggml-base\.dll|ggml-cpu-.*\.dll|libomp\.dll)$' } | Copy-Item -Destination m
+          pip install -q pefile
+          @'
+          import pefile,glob,os
+          t=set(os.listdir('m'));
+          for f in glob.glob('m/*'):
+              p=pefile.PE(f,fast_load=True);p.parse_data_directories()
+              print('DEP',f,[i.dll.decode() for i in getattr(p,'DIRECTORY_ENTRY_IMPORT',[]) if not i.dll.lower().startswith(b'api-ms')],[i.dll.decode() for i in getattr(p,'DIRECTORY_ENTRY_DELAY_IMPORT',[])])
+          '@ | python -
+          cd m; .\llama-server.exe --version 2>&1 | Select-Object -First 15; "SAIU $LASTEXITCODE"
+          .\llama-server.exe --help 2>&1 | Select-String -Pattern 'license|webui|no-ui|cache-ram|ctx-check|--image-m|--parallel' 
+          .\llama-server.exe --license 2>&1 | Out-File -Encoding utf8 ..\lic.txt; "LIC $LASTEXITCODE $((Get-Item ..\lic.txt).Length)"; Get-Content ..\lic.txt -TotalCount 30; Select-String -Path ..\lic.txt -Pattern 'GPL|GENERAL PUBLIC|License for|BoringSSL|==='
+          Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter msvcp140.dll -ErrorAction SilentlyContinue | Where-Object FullName -match 'Redist.*x64' | ForEach-Object FullName
