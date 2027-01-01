@@ -35,6 +35,20 @@ def motores():
     return subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace").stdout.lower().count("llama-server.exe")
 
 
+def espera(c, prazo):
+    """Espera o rascunho. Depois de 10 minutos parado o programa pede a senha, e o sócio tem de voltar direto ao Auto."""
+    fim, senhas = time.monotonic() + prazo, 0
+    while not c.g.locator("#o-linhas .lin").count():
+        assert time.monotonic() < fim, c.texto("#o-det")
+        if c.g.is_visible("#l-senha"):
+            c.entrar(UM)
+            c.dentro()
+            c.g.wait_for_selector("#v-auto:not([hidden])")
+            senhas += 1
+        time.sleep(2)
+    return f"senha pedida {senhas} vez(es)"
+
+
 def extras(pasta):
     """A folha de dezembro fotografada de novo, o cupom de uma compra dela e um arquivo que não é foto."""
     from PIL import Image, ImageDraw, ImageEnhance, ImageFont
@@ -81,7 +95,7 @@ def auto(c, troca):
         g.set_input_files("#o-fotos", FOTOS + extras(c.casa))
         g.wait_for_selector("#o-anda")
         c.foto("lendo")
-        g.wait_for_selector("#o-linhas .lin", timeout=1900000)
+        senhas = espera(c, 2600)
         seg = time.monotonic() - inicio
         g.wait_for_timeout(1500)
         g.screenshot(path=os.path.join(c.fotos, "50-rascunho.jpg"), type="jpeg", quality=80, full_page=True)
@@ -90,7 +104,7 @@ def auto(c, troca):
         c.ir("auto")
         t = c.texto("#o-folhas")
         certo("folha repetida" in t and "nota fiscal" in t and "Não consegui abrir" in t and "Ligada à nota fiscal" in c.texto("#o-linhas"), t)
-        return f"{seg:.0f} s para cinco fotos. {t}"
+        return f"{seg:.0f} s para cinco fotos, {senhas}. {t}"
     p("Entregar seis arquivos e receber o rascunho, sem mexer no saldo", le)
 
     def compara():
@@ -160,7 +174,7 @@ def auto(c, troca):
     def caderno():
         c.ir("auto")
         g.set_input_files("#o-fotos", os.path.join(os.path.dirname(FOTOS[0]), "caderno.jpg"))
-        g.wait_for_selector("#o-linhas .lin", timeout=900000)
+        espera(c, 900)
         g.wait_for_timeout(1500)
         g.screenshot(path=os.path.join(c.fotos, "60-caderno.jpg"), type="jpeg", quality=80, full_page=True)
         lido = [tuple(l.locator(f"[data-k={k}]").input_value() for k in ("tipo", "data", "valor", "quem")) for l in g.locator("#o-linhas .lin").all()]

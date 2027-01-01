@@ -77,6 +77,8 @@ async function abrir() {
   document.body.dataset.pronto = 'caixa';
   location.hash = 'caixa';
   await pinta();
+  if (voltar && voltar === (await api('inicio')).eu) location.hash = 'auto';
+  voltar = '';
   await enviar(true);
   carimbar();
 }
@@ -111,6 +113,7 @@ async function sair() {
   $('o-img').removeAttribute('src');
   clearTimeout(olhando);
   RAS = null;
+  rodava = '';
   ['fe', 'fc', 'fd', 'fj', 'fn', 'fk', 'ft', 'fp', 'fz', 'fo'].forEach(f => $(f).reset());
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   limpaNota();
@@ -118,9 +121,9 @@ async function sair() {
 }
 $('b-sair').addEventListener('click', () => agir(sair));
 // Sai sozinho depois de 10 minutos parado
-let parado = Date.now();
+let parado = Date.now(), voltar = '';  // quem deixou o Auto lendo volta direto para ele
 ['pointerdown', 'keydown'].forEach(n => addEventListener(n, () => { parado = Date.now(); }));
-setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(sair); }, 15000);
+setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(async () => { voltar = location.hash === '#auto' ? (await api('inicio')).eu : ''; await sair(); }); }, 15000);
 
 /* ---------- telas ---------- */
 const VISTAS = ['caixa', 'auto', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'relatorios', 'socios'];
@@ -355,7 +358,7 @@ async function auto() {
     $('o-que').textContent = baixa ? 'Baixando a IA' : 'Lendo o manuscrito';
     $('o-barra').className = baixa ? '' : 'vai';
     $('o-barra').style.width = baixa ? e.feito / e.total * 100 + '%' : '';
-    $('o-det').textContent = baixa ? `${GB(e.feito)} de ${GB(e.total)}` : `${e.foto[1] > 1 ? `Foto ${e.foto[0] || 1} de ${e.foto[1]}. ` : ''}${faltam(e)} Cada foto lida já fica guardada. Se o programa for fechado, a leitura continua de onde parou.`;
+    $('o-det').textContent = baixa ? `${GB(e.feito)} de ${GB(e.total)}` : `${e.foto[1] > 1 ? `Foto ${e.foto[0] || 1} de ${e.foto[1]}. ` : ''}${faltam(e)} Cada foto lida já fica guardada. Se o programa for fechado, a leitura continua de onde parou. Depois de 10 minutos parado o programa pede a senha, mas a leitura não para.`;
     olhando = setTimeout(() => { if (P) auto().catch(x => toast(x.message)); }, 1500);
   } else if (r && !RAS) {
     RAS = r;
