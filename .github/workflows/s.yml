@@ -1,31 +1,23 @@
 name: Sonda
 on: {push: {}}
-permissions: {contents: read}
+permissions: {contents: read, actions: read}
 jobs:
-  prep:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: pip install -q pillow numpy && python3 mexe.py
-      - uses: actions/upload-artifact@v4
-        with: {name: t, path: t, retention-days: 3}
   mede:
-    needs: prep
     strategy:
       fail-fast: false
       matrix:
-        parte: [c]
         m:
-          - unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_K_M.gguf mmproj-F16.gguf
-          - unsloth/Qwen3.5-4B-GGUF Qwen3.5-4B-Q4_K_M.gguf mmproj-F16.gguf
-          - Qwen/Qwen3-VL-4B-Instruct-GGUF Qwen3VL-4B-Instruct-Q4_K_M.gguf mmproj-Qwen3VL-4B-Instruct-F16.gguf
-          - unsloth/Ministral-3-8B-Instruct-2512-GGUF Ministral-3-8B-Instruct-2512-Q4_K_M.gguf mmproj-F16.gguf
-          - unsloth/gemma-4-E4B-it-GGUF gemma-4-E4B-it-Q4_K_M.gguf mmproj-F16.gguf
+          - openbmb/MiniCPM-V-4.7-1B-gguf Q4_K_M mmproj 1 t
+          - openbmb/MiniCPM-V-4.7-1B-gguf Q4_K_M mmproj 1 u
+          - unsloth/Qwen3.5-4B-GGUF Q4_K_M.gguf mmproj-F16 1 t
+          - unsloth/Qwen3.5-4B-GGUF Q4_K_M.gguf mmproj-F16 1 u
+          - unsloth/Qwen3.5-4B-GGUF Q4_K_M.gguf mmproj-F16 0.75 t
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: {name: t, path: t}
-      - run: pip install -q pillow cryptography && python3 -u mede2.py ${{ matrix.m }} ${{ matrix.parte }} 
+        with: {name: t, path: t, run-id: 53178369689, github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {name: t, path: u, run-id: 53179618554, github-token: "${{ github.token }}"}
+      - run: pip install -q pillow cryptography && python3 -u mede3.py ${{ matrix.m }}

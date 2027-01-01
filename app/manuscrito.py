@@ -139,7 +139,8 @@ def rascunho(lidos, certezas, foto, hoje, titulo=""):
         if tipo == "compra" and not t["descricao"]:
             duvidas.add("desc")
         nomes = {"descricao": "desc"}
-        saida.append({"foto": foto, "escrito": t["escrito"], "tipo": tipo, "data": data, "valor": valor, "quem": t["quem"], "desc": t["descricao"],
+        parte = t["secao"] + ": " if t["secao"] and _plano(t["secao"]) != _plano(titulo) else ""
+        saida.append({"foto": foto, "escrito": (parte + t["escrito"])[:300], "tipo": tipo, "data": data, "valor": valor, "quem": t["quem"], "desc": t["descricao"],
                       "obra": t["obra"] or (t["descricao"] if tipo == "entrada" else ""), "categoria": t["categoria"] if t["categoria"] in CATEGORIAS else "Outros",
                       "forma": t["forma"] if t["forma"] in FORMAS else SEM_FORMA,
                       "duvidas": sorted({nomes.get(d, d) for d in duvidas} & {"valor", "data", "tipo", "quem", "desc"})})
