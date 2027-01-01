@@ -8,8 +8,8 @@ permissions:
   contents: write
   actions: read
 env:
-  GERADO: "53167373834"  # execução de "Gerar o .exe" que foi testada
-  VERSAO: "0.8.2"
+  GERADO: "53199324461"  # execução de "Gerar o .exe" que foi testada
+  VERSAO: "0.10.0"
   GH_TOKEN: ${{ github.token }}
 jobs:
   publicar:
