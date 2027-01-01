@@ -130,7 +130,13 @@ def depois(c, troca):
             c.ir("relatorios")
             g.locator("#z-lista [data-z=anexo]").last.click()
             c.dialogo(os.path.abspath(os.path.join("pdfs", n)))
-            c.aviso("alterado depois de assinado" if n == "alterado.pdf" else "PDF assinado anexado", 60)
+            if n == "alterado.pdf":
+                c.aviso("alterado depois de assinado", 60)
+            else:
+                try:
+                    c.aviso("PDF assinado anexado", 60)
+                except AssertionError:  # o roteiro já rodou antes com este mesmo caixa
+                    c.aviso("já está nos relatórios", 1)
             c.livre()
             saida.append(n + ": " + c.texto("#z-lista .rel")[:330])
         certo(saida, "nenhum PDF para testar")
