@@ -10,12 +10,16 @@ class Faixa(io.RawIOBase):
     def readable(s): return True
     def tell(s): return s.p
     def seek(s, o, w=0): s.p = [0, s.p, s.n][w] + o; return s.p
+    def bloco(s, i):
+        if i not in s.c:
+            a = i * 2**21; s.c[i] = urllib.request.urlopen(urllib.request.Request(s.u, headers={"Range": f"bytes={a}-{min(s.n, a + 2**21) - 1}", "User-Agent": "x"}), timeout=60).read()
+        return s.c[i]
     def readinto(s, b):
         k = min(len(b), s.n - s.p)
         if k <= 0: return 0
-        r = urllib.request.urlopen(urllib.request.Request(s.u, headers={"Range": f"bytes={s.p}-{s.p + k - 1}", "User-Agent": "x"}), timeout=60).read()
+        r = s.bloco(s.p // 2**21)[s.p % 2**21:][:k]
         b[:len(r)] = r; s.p += len(r); return len(r)
-def abre(): return zipfile.ZipFile(io.BufferedReader(Faixa(U), 4 << 20))
+def abre(): return zipfile.ZipFile(io.BufferedReader(Faixa(U), 1 << 16))
 if __name__ == "__main__":
     z = abre(); n = z.namelist(); print(len(n))
     c = collections.Counter(os.path.dirname(x) for x in n)

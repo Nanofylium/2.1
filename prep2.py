@@ -6,7 +6,7 @@ R = random.Random(11); z = P.z; n = P.n
 W = collections.defaultdict(list)
 for x in n:
     if "/words/" in x and x.endswith(".txt"): W[x.split("/")[3]].append(x)
-print(len(W), list(W)[:2], list(W.values())[0][:3])
+import time; T0 = time.time(); print(len(W), list(W)[:2], list(W.values())[0][:3])
 S = [k for k in P.test if len(W.get(k, [])) > 60 or any(k in q for q in ())]
 ch = S or sorted(W); R.shuffle(ch); print(len(S), ch[:5]); g = {}
 def palavras(k):
@@ -19,6 +19,7 @@ i = 0
 for k in ch:
     if i == 5: break
     o = palavras(k)
+    print(k, len(W[k]), len(o), round(time.time() - T0), len(z.fp.raw.c) if hasattr(z.fp, "raw") else "", flush=True)
     if len(o) < 11: continue
     L = 5; w, h = 1500, 260 + L * 125; im = Image.new("RGB", (w, h), (243, 238, 224)); d = ImageDraw.Draw(im)
     for y in range(150, h, 62): d.line((0, y, w, y), fill=(172, 190, 214), width=2)
