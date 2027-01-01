@@ -596,6 +596,7 @@ function copia(s) {
   if (!c?.ligado) return 'Ainda não alcancei a rede. Os registros estão guardados neste computador.';
   return c.guardados < c.total ? `${c.guardados} de ${c.total} registros guardados. O envio continua.` : `Todos os ${c.total} registros estão guardados na rede.`;
 }
+const naRede = s => !s?.usaCorreio || !!s.correio?.ligado && s.correio.guardados >= s.correio.total;
 function estadoNuvem() {
   $('n-correio').checked = !!P.servidor?.usaCorreio;
   $('n-correio-area').hidden = !P.servidor;
@@ -676,7 +677,7 @@ $('n-copiar').addEventListener('click', () => agir(async () => {
   }
   toast('Código copiado. Mande só ao outro sócio.');
 }));
-$('n-agora').addEventListener('click', () => agir(async () => { await nuvem(); if (!$('dc').open) toast('Tudo enviado e recebido.'); }));
+$('n-agora').addEventListener('click', () => agir(async () => { await nuvem(); if (!$('dc').open) toast(naRede(P.servidor) ? 'Tudo enviado e recebido.' : 'Guardado neste computador. O que falta sobe sozinho quando houver internet.'); }));
 $('n-sair').addEventListener('click', () => agir(async () => { await api('nuvem_sair'); ultimoEnvio = null; falhaNuvem = ''; await pinta(); toast('Envio automático desligado. Nada foi apagado.'); }));
 let aoColar = null;
 const pedeCodigo = f => { aoColar = f; $('fk').reset(); $('q-err').textContent = ''; $('dn').showModal(); };
