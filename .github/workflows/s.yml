@@ -21,7 +21,9 @@ jobs:
           d=j("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"); print(d["tag_name"],[(a["name"],a["size"]//10**6) for a in d["assets"] if "ubuntu" in a["name"] or "win" in a["name"]])
           X
           python3 a.py
-      - run: |
-          time curl -sL -o b.zip https://zenodo.org/records/11637681/files/bressay.zip
-          ls -la b.zip; unzip -l b.zip | awk '{print $4}' | sed 's#[^/]*$##' | sort | uniq -c | sort -rn | head -30
-          unzip -l b.zip | grep -i "txt\|md\|json" | head -30; unzip -l b.zip | shuf -n 12 --random-source=<(yes)
+  dados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 faixa.py
