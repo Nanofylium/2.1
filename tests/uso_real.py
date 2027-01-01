@@ -858,6 +858,9 @@ def novo(c, troca, eu, outro):
     p("Mexer no arquivo por fora do programa: a tela denuncia", adultera)
 
 
+PAPEIS = {"socio1": socio1, "socio2": socio2, "novo1": lambda c, t: novo(c, t, UM, DOIS), "novo2": lambda c, t: novo(c, t, DOIS, UM)}
+
+
 def principal(papel, exe):
     from playwright.sync_api import sync_playwright
     casa, troca = os.path.abspath("casa"), os.path.abspath("troca")
@@ -870,8 +873,7 @@ def principal(papel, exe):
         c.tela_inteira("computador")
         if c.passos[0]["ok"]:
             try:
-                {"socio1": lambda: socio1(c, troca), "socio2": lambda: socio2(c, troca),
-                 "novo1": lambda: novo(c, troca, UM, DOIS), "novo2": lambda: novo(c, troca, DOIS, UM)}[papel]()
+                PAPEIS[papel](c, troca)
             except Exception:
                 traceback.print_exc()
                 c.passos.append({"passo": "Terminar o roteiro", "ok": False})
