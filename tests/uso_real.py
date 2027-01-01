@@ -759,8 +759,9 @@ def novo(c, troca, eu, outro):
     def entra():
         c.entrar(eu)
         c.dentro()
-        igual(c.saldo(), antes["saldo"])
-        igual(g.evaluate("P.lancamentos.length"), antes["n"])
+        # o outro computador é recuperado ao mesmo tempo e pode já ter declarado a compra de R$ 100,00 dele
+        centavos = lambda t: int("".join(x for x in t if x.isdigit()))
+        certo((centavos(antes["saldo"]) - centavos(c.saldo()), g.evaluate("P.lancamentos.length") - antes["n"]) in ((0, 0), (10000, 1)), f"antes {antes['saldo']}, agora {c.saldo()}")
         c.foto("recuperado")
         h = c.historico()
         certo("Andaimes Exemplo" in h and "Depósito Exemplo" in h)
