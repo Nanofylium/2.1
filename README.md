@@ -30,6 +30,30 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 3. O rascunho aparece ao lado da foto. Corrija o que for preciso. Os campos em que a IA teve dúvida ficam em amarelo, e o programa não grava enquanto houver um deles sem conferir.
 4. Em **Confirmar e gravar no caixa**, os lançamentos entram no histórico e os relatórios dos meses são criados.
 
+### Várias fotos no mesmo rascunho
+
+Escolha todas juntas, até 30, em qualquer ordem. Cada linha mostra de qual foto saiu.
+
+| Situação | O que o Auto faz |
+| --- | --- |
+| Fotos fora de ordem ou de meses diferentes | Ordena pela data e separa um relatório para cada mês |
+| Mesma foto escolhida duas vezes | Ignora a segunda |
+| Mesma folha fotografada duas vezes | Conta cada linha uma vez e avisa. Há um botão para dizer que são folhas diferentes |
+| As duas fotos da mesma folha mostram valores ou datas diferentes | Mostra os dois, e o sócio escolhe |
+| Duas linhas com o mesmo dia e valor, ou uma linha que já está no caixa | Pergunta se é o mesmo lançamento. Não grava sem a resposta |
+| Linha que começa em uma folha e termina em outra | Junta as partes e mostra as duas fotos |
+| Nota fiscal e caderno com a mesma compra | Liga a nota à linha, se o valor for igual e a data estiver a até 7 dias |
+| Linha sem data | Fica separada no fim, até o sócio informar o dia |
+| Folha sem o mês no título | Usa o título da foto anterior e pede para conferir |
+| Foto que não abre, sem lançamentos ou com linhas demais | Avisa e continua com as outras. Dá para girar, ler de novo ou tirar |
+| Total escrito na folha | Compara com a soma e avisa se não bater |
+| Foto esquecida | Entra depois em **Acrescentar fotos**, sem perder as correções |
+| Foto que já foi usada em lançamentos gravados | Avisa e não lê de novo |
+| Programa fechado ou leitura cancelada | Continua da foto em que parou |
+| Mês com relatório já enviado | O relatório antigo não muda. Sai um novo, com a hora da emissão, e os sócios assinam de novo |
+
+### O que é preciso saber
+
 - **A foto não sai do computador.** A IA é um modelo aberto, rodado pelo [llama.cpp](https://github.com/ggml-org/llama.cpp) dentro do próprio programa. O modelo é baixado uma vez, com conferência do SHA-256.
 - **Nenhuma IA lê letra de mão com exatidão garantida.** Ela pode errar sem ficar em dúvida. Compare todas as linhas com a foto, sobretudo os valores.
 - **O manuscrito não substitui a nota fiscal.** A foto fica guardada com os lançamentos, e a compra continua aparecendo como "sem nota".

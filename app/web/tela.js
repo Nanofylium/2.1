@@ -329,7 +329,7 @@ $('fd').addEventListener('submit', e => {
 $('b-ver').addEventListener('click', () => agir(async () => { await pinta(); toast('Verificação concluída.'); }));
 
 /* ---------- auto: do manuscrito ao relatório ---------- */
-let RAS = null, olhando = 0, rodava = '', salvando = 0, fotoAtual = '';
+let parou = false, RAS = null, olhando = 0, rodava = '', salvando = 0, fotoAtual = '';
 const GB = b => (b / 1e9).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' GB';
 const FORMAS = ['Não informada', 'Pix', 'Transferência', 'Boleto', 'Dinheiro', 'Cheque', 'Cartão de débito', 'Cartão de crédito'];
 async function auto() {
@@ -339,11 +339,12 @@ async function auto() {
   if (rodava && !e.etapa) {
     $('o-err').textContent = e.erro;
     if (!e.erro) toast(rodava === 'lendo' ? 'Manuscrito lido. Confira o rascunho.' : 'A IA está pronta. Escolha a foto.');
-    if (rodava === 'lendo' && !e.erro) RAS = null;
+    if (rodava === 'lendo') RAS = null;
   }
   rodava = e.etapa;
-  const r = e.etapa ? null : RAS || await api('auto_rascunho');
-  $('o-baixa').hidden = e.pronta || !!e.etapa || !!r;
+  const r = e.etapa ? null : RAS || await api('auto_rascunho'), fila = r?.folhas.some(f => f.estado === 'fila');
+  if (fila && e.pronta && !e.erro && !parou) { await api('auto_continuar'); RAS = null; return auto(); }
+  $('o-baixa').hidden = e.pronta || !!e.etapa || (!!r && !fila);
   $('o-pede').hidden = !e.pronta || !!e.etapa || !!r;
   $('o-anda').hidden = !e.etapa;
   $('fo').hidden = !r;
@@ -354,30 +355,57 @@ async function auto() {
     $('o-que').textContent = baixa ? 'Baixando a IA' : 'Lendo o manuscrito';
     $('o-barra').className = baixa ? '' : 'vai';
     $('o-barra').style.width = baixa ? e.feito / e.total * 100 + '%' : '';
-    $('o-det').textContent = baixa ? `${GB(e.feito)} de ${GB(e.total)}` : `${e.foto[1] > 1 ? `Foto ${e.foto[0] || 1} de ${e.foto[1]}. ` : ''}Leva alguns minutos por foto, conforme o computador. Deixe o programa aberto. O rascunho fica guardado quando terminar.`;
+    $('o-det').textContent = baixa ? `${GB(e.feito)} de ${GB(e.total)}` : `${e.foto[1] > 1 ? `Foto ${e.foto[0] || 1} de ${e.foto[1]}. ` : ''}${faltam(e)} Cada foto lida já fica guardada. Se o programa for fechado, a leitura continua de onde parou.`;
     olhando = setTimeout(() => { if (P) auto().catch(x => toast(x.message)); }, 1500);
   } else if (r && !RAS) {
     RAS = r;
-    if (!$('o-obra').value) $('o-obra').value = P.lancamentos.filter(x => x.obra).at(-1)?.obra ?? '';
+    $('o-obra').value = r.obra || (P.lancamentos.filter(x => x.obra).at(-1)?.obra ?? '');
     fotoAtual = '';
-    await mostraFoto(r.fotos[0]);
+    await mostraFoto((r.itens[0] || r.folhas.find(f => !f.foto.startsWith('ruim-')) || {}).foto);
     pintaLinhas();
     await guardaRascunho();
   }
 }
+// Pelo tempo das fotos já lidas; na primeira ainda não dá para saber
+function faltam(e) {
+  const [n, de] = e.foto, feitas = n - 1;
+  if (feitas < 1) return 'Leva alguns minutos por foto, conforme o computador.';
+  const min = Math.max(1, Math.round(e.segundos / n * (de - feitas) / 60));
+  return `Faltam cerca de ${min} ${min === 1 ? 'minuto' : 'minutos'}.`;
+}
+const qualFoto = h => { const n = RAS.folhas.findIndex(f => f.foto === h) + 1; return n ? 'Foto ' + n : ''; };
 async function mostraFoto(h) {
-  if (!h || h === fotoAtual) return;
+  if (!h || h === fotoAtual || h.startsWith('ruim-')) return;
   fotoAtual = h;
+  $('o-qual').textContent = qualFoto(h) + '.';
   const d = await api('auto_foto', h);
   if (fotoAtual === h) $('o-img').src = d;
 }
 const opcoes = (l, v) => l.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('');
+const ESTADOS = {fila: 'na fila para ler', nota: 'nota fiscal', repetida: 'folha repetida', usada: 'já está no caixa', ruim: 'não foi lida'};
+function pintaFolhas() {
+  $('o-folhas').innerHTML = RAS.folhas.map((f, i) => {
+    const n = RAS.itens.filter(x => x.foto === f.foto || x.foto2 === f.foto).length, b = (a, nome) => `<button type="button" data-h="${f.foto}" data-o="${a}">${nome}</button>`;
+    const estado = f.estado === 'lida' ? `${n} ${n === 1 ? 'linha' : 'linhas'}` : ESTADOS[f.estado], aviso = f.aviso || RAS.totais[f.foto];
+    return `<div class="row"><b>Foto ${i + 1}${f.nome ? ', ' + esc(f.nome) : ''}</b><span>${estado}</span>${aviso ? `<p class="rep">${esc(aviso)}</p>` : ''}<span class="acoes">` +
+      (f.foto.startsWith('ruim-') ? '' : b('ver', 'Ver')) + (f.estado === 'repetida' ? b('separar', 'São folhas diferentes') : '') +
+      (['ruim', 'usada'].includes(f.estado) && !f.foto.startsWith('ruim-') ? b('girar', 'Girar') + b('reler', 'Ler de novo') : '') + b('tirar', 'Tirar foto') + '</span></div>';
+  }).join('');
+  $('o-segue').hidden = !RAS.folhas.some(f => f.estado === 'fila');
+}
 function pintaLinhas() {
-  const cats = [...$('c-categoria').options].map(o => o.value);
+  pintaFolhas();
+  const cats = [...$('c-categoria').options].map(o => o.value), vista = x => x.foto2 ? `${qualFoto(x.foto2)} e ${qualFoto(x.foto).toLowerCase()}` : qualFoto(x.foto);
+  const mostra = o => o.campo === 'valor' ? R(o.valor) : o.valor ? D(o.valor) : 'sem data';
+  let semData = false;
   $('o-linhas').innerHTML = RAS.itens.map((x, i) => {
     const c = (k, nome, campo, cl = '') => `<label class="${cl}${(x.duvidas || []).includes(k) ? ' duv' : ''}">${nome}${campo}</label>`;
     const t = (k, v, mais = '') => `<input data-k="${k}" value="${esc(v)}" maxlength="200" ${mais}>`;
-    return `<div class="lin" data-i="${i}">${x.escrito ? `<p class="lido t">Lido no papel: ${esc(x.escrito)}</p>` : ''}${x.repetido ? `<p class="rep t">${esc(x.repetido)}</p>` : ''}` +
+    const titulo = !x.data && !semData ? '<h3 class="sd">Sem data: informe o dia de cada uma</h3>' : '';
+    semData ||= !x.data;
+    return titulo + `<div class="lin" data-i="${i}">${x.escrito ? `<p class="lido t"><b>Linha ${i + 1}, ${vista(x).toLowerCase()}.</b> ${x.so_nota ? 'Nota fiscal' : 'Lido no papel: ' + esc(x.escrito)}${x.nota && !x.so_nota ? `. Ligada à nota fiscal da ${qualFoto(x.nota).toLowerCase()}, contada uma vez só` : ''}</p>` : ''}` +
+      (x.repetido ? `<div class="rep t"><p>${esc(x.repetido)} É o mesmo ou são dois?</p><span class="acoes"><button type="button" data-a="tira">É o mesmo, contar uma vez</button><button type="button" data-a="dois">São dois, manter</button></span></div>` : '') +
+      (x.outra ? `<div class="rep t"><p>Na ${qualFoto(x.outra.foto).toLowerCase()} está ${mostra(x.outra)}. Qual está certo?</p><span class="acoes"><button type="button" data-a="outra">Usar ${mostra(x.outra)}</button></span></div>` : '') +
       c('tipo', 'Tipo', `<select data-k="tipo"><option value="entrada"${x.tipo === 'entrada' ? ' selected' : ''}>Entrada</option><option value="compra"${x.tipo === 'compra' ? ' selected' : ''}>Compra</option></select>`) +
       c('data', 'Data', `<input type="date" data-k="data" value="${esc(x.data)}">`) + c('valor', 'Valor (R$)', t('valor', x.texto ?? (x.valor ? emTexto(x.valor) : ''), 'inputmode="decimal"')) +
       c('quem', x.tipo === 'entrada' ? 'Quem pagou' : 'Fornecedor', t('quem', x.quem), 'm') + (x.tipo === 'entrada' ? '' : c('desc', 'O que foi comprado', t('desc', x.desc), 'm')) +
@@ -389,13 +417,17 @@ function pintaLinhas() {
 }
 function contaDuvidas() {
   const n = RAS.itens.filter(x => (x.duvidas || []).length).length;
-  $('o-falta').textContent = `${RAS.itens.length} ${RAS.itens.length === 1 ? 'linha' : 'linhas'}, em ordem de data. ` + (n ? `A IA ficou em dúvida em ${n}: os campos em amarelo. Compare todas as linhas com a foto, porque ela também pode errar sem avisar.` : 'Compare cada linha com a foto antes de confirmar.');
+  const q = RAS.itens.filter(x => x.repetido).length;
+  $('o-falta').textContent = !RAS.itens.length ? 'Ainda não há linhas. Veja o aviso de cada foto.' : `${RAS.itens.length} ${RAS.itens.length === 1 ? 'linha' : 'linhas'}, em ordem de data. ` + (n ? `A IA ficou em dúvida em ${n}: os campos em amarelo. Compare todas as linhas com a foto, porque ela também pode errar sem avisar.` : 'Compare cada linha com a foto antes de confirmar.') + (q ? ` Há ${q} ${q === 1 ? 'pergunta' : 'perguntas'} sobre linha repetida.` : '');
 }
 // A obra geral vale para as linhas que não têm uma própria
 const paraGravar = () => RAS.itens.map(({texto, repetido, ...x}) => ({...x, obra: x.obra || $('o-obra').value.trim()}));
 async function guardaRascunho() {
-  const vez = ++salvando, r = await api('auto_salvar', RAS.itens.map(({repetido, ...x}) => x));
+  const vez = ++salvando, r = await api('auto_salvar', RAS.itens.map(({repetido, ...x}) => x), $('o-obra').value.trim());
   if (vez !== salvando || !RAS) return;
+  RAS.totais = r.totais;
+  $('o-err2').textContent = '';
+  if (RAS.itens.some((x, i) => x.repetido !== r.repetidos[i])) { RAS.itens.forEach((x, i) => { x.repetido = r.repetidos[i]; }); pintaLinhas(); } else pintaFolhas();
   $('o-fora').textContent = r.fora ? `${r.fora} ${r.fora === 1 ? 'linha ainda não entrou' : 'linhas ainda não entraram'} na conta: falta a data ou o valor.` : 'Já conta o que estava no caixa. Muda enquanto você corrige.';
   $('o-meses').innerHTML = r.meses.map(m => `<div class="rel"><b>${nomeMes(m.mes)}</b><p>${m.novos} ${m.novos === 1 ? 'lançamento novo' : 'lançamentos novos'}. Saldo anterior ${R(m.anterior)}, entrou ${R(m.entrou)}, saiu ${R(m.saiu)}, <b>saldo final ${R(m.final)}</b>.${m.encerrado ? '' : ' O mês ainda não terminou, então o relatório não será enviado agora.'}</p><div class="act" style="margin:0"><button type="button" data-m="${m.mes}">Salvar rascunho em PDF</button></div></div>`).join('');
 }
@@ -403,6 +435,7 @@ const daLinha = e => { const l = e.target.closest('.lin'); return l ? RAS?.itens
 $('o-linhas').addEventListener('input', e => {
   const x = daLinha(e), k = e.target.dataset.k;
   if (!x || !k) return;
+  if (x.outra?.campo === k) { delete x.outra; e.target.closest('.lin').querySelector('[data-a=outra]')?.closest('.rep').remove(); }
   if (k === 'valor') { const v = cent(e.target.value); x.valor = v > 0 ? v : 0; x.texto = e.target.value; }
   else x[k] = e.target.value;
   x.duvidas = (x.duvidas || []).filter(d => d !== k);
@@ -425,13 +458,19 @@ $('o-linhas').addEventListener('click', e => {
   const x = daLinha(e), a = e.target.dataset.a;
   if (!x || !a) return;
   if (a === 'tira') RAS.itens.splice(RAS.itens.indexOf(x), 1);
-  else x.duvidas = [];
+  else if (a === 'dois') x.distinto = true;
+  else if (a === 'outra') {
+    x[x.outra.campo] = x.outra.valor;
+    delete x.texto;
+    x.duvidas = x.duvidas.filter(d => d !== x.outra.campo);
+    delete x.outra;
+  } else { x.duvidas = []; delete x.outra; }
   pintaLinhas();
   guardaRascunho().catch(y => toast(y.message));
 });
 $('o-obra').addEventListener('change', () => { if (RAS) { pintaLinhas(); guardaRascunho().catch(y => toast(y.message)); } });
 $('o-mais').addEventListener('click', () => {
-  RAS.itens.push({foto: RAS.fotos[0], escrito: '', tipo: 'compra', data: '', valor: 0, quem: '', desc: '', obra: '', categoria: 'Material', forma: FORMAS[0], duvidas: []});
+  RAS.itens.push({foto: fotoAtual, escrito: '', tipo: 'compra', data: '', valor: 0, quem: '', desc: '', obra: '', categoria: 'Material', forma: FORMAS[0], duvidas: []});
   pintaLinhas();
   $('o-linhas').lastElementChild.querySelector('input').focus();
 });
@@ -441,21 +480,37 @@ $('o-meses').addEventListener('click', e => {
   if (m) agir(async () => { if (await api('auto_pdf', m, paraGravar())) toast('Rascunho salvo.'); }, 'o-err2');
 });
 $('b-auto').addEventListener('click', () => { location.hash = 'auto'; agir(async () => { const e = await api('auto_estado'); if (e.pronta && !e.etapa && !await api('auto_rascunho')) $('o-fotos').click(); }); });
+$('o-outra').addEventListener('click', () => $('o-fotos').click());
+$('o-segue').addEventListener('click', () => agir(async () => { parou = false; await guardaRascunho(); await api('auto_continuar'); RAS = null; await auto(); }, 'o-err'));
+let certeza = '';
+$('o-folhas').addEventListener('click', e => {
+  const {h, o} = e.target.dataset;
+  if (!o) return;
+  if (o === 'ver') return mostraFoto(h).then(() => $('o-zoom').click(), x => toast(x.message));
+  const n = RAS.itens.filter(x => x.foto === h).length;
+  if (o === 'tirar' && n && certeza !== h) { certeza = h; e.target.textContent = `Tirar a foto e ${n === 1 ? 'a linha dela' : `as ${n} linhas dela`}?`; return; }
+  certeza = '';
+  agir(async () => { await guardaRascunho(); await api('auto_folha', h, o); RAS = null; await auto(); }, 'o-err');
+});
 $('o-foto').addEventListener('click', () => $('o-fotos').click());
 $('o-baixar').addEventListener('click', () => agir(async () => { await api('auto_baixar'); await auto(); }, 'o-err'));
-$('o-para').addEventListener('click', () => agir(async () => { await api('auto_cancelar'); }, 'o-err'));
+$('o-para').addEventListener('click', () => agir(async () => { parou = true; await api('auto_cancelar'); }, 'o-err'));
 $('o-fotos').addEventListener('change', e => agir(async () => {
   const fs = [...e.target.files];
   if (!fs.length) return;
   const ler = f => new Promise((ok, no) => {
     const r = new FileReader();
-    r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1));
+    r.onload = () => ok({nome: f.name, dados: r.result.slice(r.result.indexOf(',') + 1)});
     r.onerror = () => no(new Error('Não consegui abrir a foto.'));
     r.readAsDataURL(f);
   });
-  try { await api('auto_ler', await Promise.all(fs.map(ler))); }
-  finally { e.target.value = ''; }
-  await auto();
+  let ja = 0;
+  try {
+    if (RAS) await guardaRascunho();
+    parou = false;
+    ja = await api('auto_ler', await Promise.all(fs.map(ler)));
+  } finally { e.target.value = ''; RAS = null; await auto(); }
+  if (ja) toast(ja === 1 ? 'Uma foto já estava no rascunho e foi ignorada.' : `${ja} fotos já estavam no rascunho e foram ignoradas.`);
 }, 'o-err'));
 $('o-joga').addEventListener('click', () => agir(async () => { await api('auto_descartar'); RAS = null; $('o-obra').value = ''; await auto(); toast('Rascunho descartado. Nada foi gravado.'); }));
 $('fo').addEventListener('submit', e => {

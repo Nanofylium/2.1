@@ -15,6 +15,7 @@ from PIL import Image
 
 from app import livro as L
 from app import manuscrito as M
+from app.folhas import em_ordem
 from app.main import Api
 
 from .test_caixa import SENHA, entrada, saldo, scrypt_rapido  # noqa: F401
@@ -22,7 +23,7 @@ from .test_caixa import SENHA, entrada, saldo, scrypt_rapido  # noqa: F401
 HOJE = date(2027, 1, 1)
 
 FALSA = '''#!%s
-import json, os, sys, http.server
+import base64, hashlib, json, os, sys, http.server
 a = sys.argv
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(*a): pass
@@ -31,8 +32,10 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(h): h.manda({})
     def do_POST(h):
         assert h.headers["Authorization"] == "Bearer " + os.environ["LLAMA_API_KEY"]
-        h.rfile.read(int(h.headers["Content-Length"]))
+        u = json.loads(h.rfile.read(int(h.headers["Content-Length"])))["messages"][0]["content"][0]["image_url"]["url"]
         t = open(os.environ["FALSA"], encoding="utf-8").read()
+        if "por_foto" in t:
+            t = json.dumps(json.loads(t)["por_foto"][hashlib.sha256(base64.b64decode(u.split(",")[1])).hexdigest()], ensure_ascii=False)
         h.manda({"choices": [{"finish_reason": "stop", "message": {"content": t}, "logprobs": {"content": [{"token": c, "logprob": 0} for c in t]}}]})
 http.server.HTTPServer(("127.0.0.1", int(a[a.index("--port") + 1])), H).serve_forever()
 ''' % sys.executable
@@ -48,10 +51,10 @@ LIDO = {"lancamentos": [
     linha(escrito="08/12 gasolina Posto 150", data="08/12", quem="Posto", descricao="gasolina", categoria="Combustível e transporte", forma="Pix", valor="150")]}
 
 
-def foto():
+def foto(cor="white", nome="a.jpg"):
     b = io.BytesIO()
-    Image.new("RGB", (80, 60), "white").save(b, "JPEG")
-    return base64.b64encode(b.getvalue()).decode()
+    Image.new("RGB", (80, 60), cor).save(b, "JPEG")
+    return {"nome": nome, "dados": base64.b64encode(b.getvalue()).decode()}
 
 
 @pytest.fixture
@@ -100,7 +103,7 @@ def test_do_manuscrito_ao_relatorio(api):
     r = ler(api)
     assert [x["data"][5:] for x in r["itens"]] == ["11-03", "11-10", "12-08"]
     assert [x["duvidas"] for x in r["itens"]] == [[], [], ["data"]]  # a última não diz o ano
-    assert api._livro.lancamentos() == [] and api._livro.foto(r["fotos"][0]) is None  # nada entrou no caixa
+    assert api._livro.lancamentos() == [] and api._livro.foto(r["folhas"][0]["foto"]) is None  # nada entrou no caixa
     itens = [{**x, "obra": "Reforma"} for x in r["itens"]]
     meses = certo(api.auto_salvar(itens))["meses"]
     assert [(m["mes"], m["entrou"], m["saiu"], m["final"]) for m in meses] == [("2026-11", 1200000, 48990, 1151010), ("2026-12", 0, 15000, 1136010)]
@@ -111,10 +114,17 @@ def test_do_manuscrito_ao_relatorio(api):
     assert [x["quem"] for x in sorted(l, key=lambda x: x["data"])] == ["Condomínio Aurora", "Loja das Cores", "Posto"]
     assert all(api._livro.foto(x["manuscrito"]) for x in l) and saldo(api._livro) == 1136010 and api._livro.verificar() == []
     assert len(api._livro.do_tipo("relatorio")) == 2 and certo(api.auto_rascunho()) is None
-    # a mesma folha de novo: avisa que já está no caixa
+    # a mesma foto de novo nem é lida; se o sócio insistir, cada linha pergunta se é outra
     certo(api.auto_ler([foto()]))
+    (f,) = certo(api.auto_rascunho())["folhas"]
+    assert f["estado"] == "usada" and "já está no caixa" in f["aviso"]
+    certo(api.auto_folha(f["foto"], "reler"))
     espera(api)
-    assert all("já está no caixa" in x["repetido"] for x in certo(api.auto_rascunho())["itens"])
+    r = certo(api.auto_rascunho())["itens"]
+    assert all("já está no caixa" in x["repetido"] for x in r)
+    r = [{**x, "obra": "Reforma", "duvidas": []} for x in r]
+    assert "mesmo lançamento" in api.auto_gravar(r, False)["erro"]
+    assert certo(api.auto_gravar([{**r[0], "distinto": True}], False))["gravados"] == 1
 
 
 @pytest.mark.skipif(os.name == "nt", reason="a IA de mentira é um roteiro com #!")
@@ -197,4 +207,4 @@ def test_folha_desarrumada_usa_o_titulo_de_cada_parte():
     x, y = M.rascunho([linha(secao="Outubro 2026", escrito="Outubro 2026"), linha(secao="Outubro 2026", escrito="5/10 areia 90,00", data="5/10", valor="90,00"),
                        linha(secao="Setembro 2026", escrito="12 cal 30,00", data="12", valor="30,00")], [], "f", HOJE, "Caixa")
     assert (x["data"], y["data"]) == ("2026-10-05", "2026-09-12") and "data" not in x["duvidas"] + y["duvidas"]
-    assert M.em_ordem([x, y]) == [y, x] and y["escrito"] == "Setembro 2026: 12 cal 30,00"
+    assert em_ordem([x, y]) == [y, x] and y["escrito"] == "Setembro 2026: 12 cal 30,00"

@@ -13,7 +13,7 @@ import threading
 import time
 from datetime import date, datetime
 
-from . import VERSAO, analista, blockchain, certificado, conferencia, documentos, extrato, leitor, manuscrito, relatorio
+from . import VERSAO, analista, blockchain, certificado, conferencia, documentos, extrato, folhas, leitor, manuscrito, relatorio
 from .nuvem import CIFRADO, Nuvem, abrir_codigo, cifrar_pacote, decifrar_pacote, novo_codigo
 from .servidor import Servidor
 from .livro import CATEGORIAS, FOTO_MAXIMA, PACOTE_MAXIMO, Erro, Livro, limpar
@@ -78,6 +78,7 @@ class Api:
         self._nos_pdfs, self._copias, self._tentou = {}, {}, {}
         self._carimbando = threading.Lock()
         self._ia = manuscrito.IA(pasta_dados())
+        self._auto = threading.RLock()
 
     def _logado(self):
         if not self._livro.eu:
@@ -138,22 +139,27 @@ class Api:
         if len(jpeg) > FOTO_MAXIMA:
             raise Erro("A foto é grande demais.")
         try:
+            chave = leitor.ler_chave(bruto)
+        except Exception:
+            logging.exception("falha ao ler o código da nota")
+            chave = ""
+        lido = self._ler_nota(jpeg, chave)
+        h = hashlib.sha256(jpeg).hexdigest()
+        self._leituras = {h: (jpeg, {k: lido[k] for k in ("valores", "data", "cnpj", "chave")})}
+        return {"nota": h, **lido}
+
+    def _ler_nota(self, jpeg, chave):
+        try:
             lido = leitor.ler_nota(jpeg)
         except Exception:  # a leitura é uma ajuda; sem ela a compra ainda pode ser declarada
             logging.exception("falha ao ler a nota")
             lido = {"total": 0, "valores": [], "data": "", "cnpj": ""}
-        lido.update(chave="", numero="")
-        try:
-            lido["chave"] = leitor.ler_chave(bruto)
-        except Exception:
-            logging.exception("falha ao ler o código da nota")
+        lido.update(chave=chave, numero="")
         if lido["chave"]:
             da_nota = documentos.da_chave(lido["chave"])
             lido["numero"] = da_nota["numero"]
             lido["cnpj"] = da_nota["cnpj"] or lido["cnpj"]
-        h = hashlib.sha256(jpeg).hexdigest()
-        self._leituras = {h: (jpeg, {k: lido[k] for k in ("valores", "data", "cnpj", "chave")})}
-        return {"nota": h, **lido}
+        return lido
 
     @ponte
     def registrar(self, tipo, dados):
@@ -181,19 +187,32 @@ class Api:
         return "data:image/jpeg;base64," + base64.b64encode(d).decode()
 
     # ---------- Auto: do manuscrito ao relatório ----------
-    def _rascunho(self):
-        """O rascunho fica só neste computador até o sócio confirmar, e sobrevive a fechar o programa."""
-        return json.loads(self._livro._config("auto_" + self._livro.eu, "null"))
+    # O rascunho fica só neste computador até o sócio confirmar, e sobrevive a fechar o programa.
+    # As fotos ficam à parte, para cada correção não regravar todas.
+    def _rascunho(self, eu=None):
+        return json.loads(self._livro._config("auto_" + (eu or self._livro.eu), "null"))
 
     def _guardar_rascunho(self, r, eu=None):
-        self._livro._gravar_config("auto_" + (eu or self._livro.eu), json.dumps(r))
+        eu = eu or self._livro.eu
+        if r and not r["folhas"] and not r["itens"]:
+            r = None
+        self._livro._gravar_config("auto_" + eu, json.dumps(r))
+        usadas = {f"autofoto_{eu}_{f['foto']}" for f in r["folhas"]} if r else set()
+        for (c,) in self._livro.db.execute("SELECT chave FROM config WHERE chave GLOB ?", (f"autofoto_{eu}_*",)):
+            if c not in usadas:
+                self._livro.db.execute("DELETE FROM config WHERE chave=?", (c,))
 
-    def _foto_do_rascunho(self, h):
+    def _foto_do_rascunho(self, h, eu=None):
         # fora do histórico: a foto só entra nele, para sempre, se o sócio confirmar
-        r = self._rascunho()
-        if not r or h not in r["fotos"]:
+        f = self._livro._config(f"autofoto_{eu or self._livro.eu}_{h}")
+        if not f:
             raise Erro("Foto não encontrada.")
-        return base64.b64decode(r["fotos"][h])
+        return base64.b64decode(f)
+
+    def _pedido(self, r):
+        """O que a tela precisa do rascunho."""
+        return {"folhas": [{k: f.get(k, "") for k in ("foto", "nome", "estado", "aviso", "titulo")} for f in r["folhas"]], "obra": r["obra"],
+                "itens": folhas.repetidos(r, self._livro.lancamentos()), "totais": folhas.totais(r)}
 
     @ponte
     def auto_estado(self):
@@ -204,7 +223,7 @@ class Api:
     def auto_rascunho(self):
         self._logado()
         r = self._rascunho()
-        return r and {"fotos": list(r["fotos"]), "itens": manuscrito.repetidos(r["itens"], self._livro.lancamentos())}
+        return r and self._pedido(r)
 
     @ponte
     def auto_foto(self, h):
@@ -222,44 +241,152 @@ class Api:
 
     @ponte
     def auto_ler(self, fotos):
+        """Acrescenta fotos ao rascunho, que pode já ter outras, e começa a ler. Foto com problema não impede as demais."""
         self._logado()
-        if not isinstance(fotos, list) or not 1 <= len(fotos) <= 10:
-            raise Erro("Escolha de 1 a 10 fotos.")
-        prontas, eu = [], self._livro.eu
-        for f in fotos:
-            if not isinstance(f, str) or len(f) > 40 * 1024 * 1024:
-                raise Erro("A foto é grande demais.")
-            try:
-                jpeg = leitor.preparar_foto(base64.b64decode(f, validate=True))
-            except ValueError:
-                raise Erro("Não consegui abrir a foto.") from None
-            if len(jpeg) > FOTO_MAXIMA:
-                raise Erro("A foto é grande demais.")
-            if all(hashlib.sha256(jpeg).hexdigest() != h for h, _ in prontas):
-                prontas.append((hashlib.sha256(jpeg).hexdigest(), jpeg))
+        if not isinstance(fotos, list) or not fotos or not all(isinstance(f, dict) for f in fotos):
+            raise Erro("Escolha uma foto.")
+        if self._ia.estado()["etapa"]:
+            raise Erro("A IA já está trabalhando. Espere terminar.")
+        with self._auto:
+            r = self._rascunho() or {"folhas": [], "itens": [], "obra": ""}
+            if len(r["folhas"]) + len(fotos) > 30:
+                raise Erro("Cabem até 30 fotos em um rascunho. Confirme este e comece outro.")
+            gravadas = {x[k]: x["num"] for x in self._livro.lancamentos() for k in ("manuscrito", "nota") if x.get(k)}
+            ignoradas = 0
+            for f in fotos:
+                nova = {"foto": "", "nome": str(f.get("nome") or "")[:80], "estado": "fila", "aviso": ""}
+                try:
+                    if not isinstance(f.get("dados"), str) or len(f["dados"]) > 40 * 1024 * 1024:
+                        raise Erro("A foto é grande demais.")
+                    bruto = base64.b64decode(f["dados"], validate=True)
+                    jpeg = leitor.preparar_foto(bruto)
+                    if len(jpeg) > FOTO_MAXIMA:
+                        raise Erro("A foto é grande demais.")
+                except (Erro, ValueError) as e:
+                    nova.update(foto="ruim-" + hashlib.sha256(nova["nome"].encode()).hexdigest()[:16], estado="ruim", aviso=str(e) if isinstance(e, Erro) else "Não consegui abrir a foto.")
+                    if not folhas.folha(r, nova["foto"]):
+                        r["folhas"].append(nova)
+                    continue
+                nova["foto"] = hashlib.sha256(jpeg).hexdigest()
+                if folhas.folha(r, nova["foto"]):
+                    ignoradas += 1
+                    continue
+                if nova["foto"] in gravadas:
+                    nova.update(estado="usada", aviso=f"Esta foto já está no caixa, no lançamento {gravadas[nova['foto']]}. Não li de novo.")
+                try:
+                    nova["chave"] = leitor.ler_chave(bruto)  # só nota fiscal tem
+                except Exception:
+                    logging.exception("falha ao procurar o código da nota")
+                self._livro._gravar_config(f"autofoto_{self._livro.eu}_{nova['foto']}", base64.b64encode(jpeg).decode())
+                r["folhas"].append(nova)
+            self._guardar_rascunho(r)
+        self._ler_fila()
+        return ignoradas
 
-        def pronto(itens):
-            self._guardar_rascunho({"fotos": {h: base64.b64encode(j).decode() for h, j in prontas}, "itens": itens}, eu)
-        self._ia.ler(prontas, pronto)
+    def _ler_fila(self):
+        eu, r = self._livro.eu, self._rascunho()
+        fila = []
+        for f in r["folhas"] if r else ():
+            if f["estado"] == "fila" and f.get("chave"):
+                self._nota_no_rascunho(f["foto"], eu)
+            elif f["estado"] == "fila":
+                fila.append((f["foto"], self._foto_do_rascunho(f["foto"])))
+
+        def pronto(h, lido, erro):
+            if lido and lido["folha"] == "nota" and self._nota_no_rascunho(h, eu, not lido["itens"]):
+                return
+            with self._auto:
+                r = self._rascunho(eu)
+                if not r or not folhas.folha(r, h):
+                    return  # o sócio descartou enquanto a IA lia
+                if erro:
+                    folhas.folha(r, h).update(estado="ruim", aviso=erro)
+                else:
+                    folhas.acrescentar(r, h, {**lido, "escura": leitor.escura(self._foto_do_rascunho(h, eu))})
+                self._guardar_rascunho(r, eu)
+        if fila:
+            self._ia.ler(fila, pronto)
+
+    def _nota_no_rascunho(self, h, eu, sempre=True):
+        """A nota impressa é lida pelo leitor de notas, que também usa o QR code. Devolve se era mesmo uma nota."""
+        jpeg = self._foto_do_rascunho(h, eu)
+        with self._auto:
+            r = self._rascunho(eu)
+            if not r or not folhas.folha(r, h):
+                return True
+            lido = self._ler_nota(jpeg, folhas.folha(r, h).get("chave", ""))
+            if not sempre and not (lido["total"] and lido["cnpj"]):
+                return False
+            folhas.acrescentar_nota(r, h, lido)
+            self._guardar_rascunho(r, eu)
+            return True
+
+    @ponte
+    def auto_continuar(self):
+        """Lê o que ficou na fila quando o programa foi fechado ou a leitura, cancelada."""
+        self._logado()
+        self._ler_fila()
+
+    @ponte
+    def auto_folha(self, h, acao):
+        """O que o sócio decide sobre uma foto: tirar, girar, ler de novo ou contar separada."""
+        self._logado()
+        if self._ia.estado()["etapa"]:
+            raise Erro("Espere a IA terminar.")
+        with self._auto:
+            r = self._rascunho()
+            f = r and folhas.folha(r, h)
+            if not f:
+                raise Erro("Foto não encontrada.")
+            if acao == "tirar":
+                r = folhas.tirar(r, h)
+            elif acao == "separar":
+                folhas.separar(r, h)
+            elif acao in ("reler", "girar") and f["estado"] in ("ruim", "usada") and not h.startswith("ruim-"):
+                if acao == "girar":
+                    jpeg = leitor.girar(self._foto_do_rascunho(h))
+                    f["foto"] = hashlib.sha256(jpeg).hexdigest()
+                    self._livro._gravar_config(f"autofoto_{self._livro.eu}_{f['foto']}", base64.b64encode(jpeg).decode())
+                f.update(estado="fila", aviso="")
+            else:
+                raise Erro("Ação inválida.")
+            self._guardar_rascunho(r)
+        if acao in ("reler", "girar"):
+            self._ler_fila()
 
     def _itens(self, itens, conferir=True):
         """Linhas do rascunho no formato dos registros do caixa."""
         r, saida = self._rascunho(), []
         if not r:
             raise Erro("Não há rascunho para conferir.")
+        fotos = {f["foto"] for f in r["folhas"]}
+        if conferir and any(f["estado"] == "fila" for f in r["folhas"]):
+            raise Erro("Ainda há foto para ler. Continue a leitura ou tire a foto.")
         if not isinstance(itens, list) or not 1 <= len(itens) <= 500 or not all(isinstance(x, dict) for x in itens):
             raise Erro("O rascunho está vazio.")
+        if conferir:
+            try:
+                itens = folhas.repetidos({**r, "itens": [dict(x) for x in itens]}, self._livro.lancamentos())
+            except (KeyError, TypeError):
+                raise Erro("Rascunho inválido.") from None
         for n, x in enumerate(itens, 1):
             tipo = x.get("tipo")
             d = {k: x.get(k) for k in ("valor", "data", "quem", "obra", "forma", "categoria", "desc")}
+            d.update({k: x[k] for k in ("doc", "cnpj") if x.get(k)})
             try:
                 if tipo not in ("entrada", "compra"):
                     raise Erro("Escolha entrada ou compra.")
                 if conferir and x.get("duvidas"):
                     raise Erro("Confira os campos destacados.")
-                if x.get("foto") not in ["", None, *r["fotos"]]:
+                if conferir and x.get("repetido"):
+                    raise Erro("Diga se é o mesmo lançamento ou outro.")
+                if x.get("foto") not in ("", None, *fotos) or x.get("nota") not in ("", None, *fotos):
                     raise Erro("Foto do manuscrito inválida.")
-                d = limpar(tipo, {**d, "manuscrito": x.get("foto") or ""})
+                if tipo == "compra" and x.get("nota"):  # com a nota, ela é o documento da compra
+                    d.update(nota=x["nota"], lido=x.get("lido"))
+                else:
+                    d["manuscrito"] = x.get("foto") or ""
+                d = limpar(tipo, d)
                 if d["data"] > date.today().isoformat():
                     raise Erro("A data não pode ser no futuro.")
             except Erro as e:
@@ -275,13 +402,19 @@ class Api:
                     for n, (tipo, d) in enumerate(itens, 1)]
 
     @ponte
-    def auto_salvar(self, itens):
+    def auto_salvar(self, itens, obra=""):
         """Guarda as correções do sócio no rascunho e devolve o relatório de cada mês como ficaria."""
         self._logado()
-        r = self._rascunho()
-        if not r or not isinstance(itens, list) or len(itens) > 500 or len(json.dumps(itens)) > 2_000_000:
-            raise Erro("Não há rascunho para conferir.")
-        self._guardar_rascunho({**r, "itens": itens})
+        with self._auto:
+            r = self._rascunho()
+            if not r or not isinstance(itens, list) or len(itens) > 500 or len(json.dumps(itens)) > 2_000_000:
+                raise Erro("Não há rascunho para conferir.")
+            r.update(itens=itens, obra=str(obra)[:200])
+            try:
+                avisos = {"repetidos": [x["repetido"] for x in folhas.repetidos(r, self._livro.lancamentos())], "totais": folhas.totais(r)}
+            except (KeyError, TypeError, AttributeError):
+                raise Erro("Rascunho inválido.") from None
+            self._guardar_rascunho(r)
         bons = []
         for x in itens:
             try:
@@ -293,7 +426,7 @@ class Api:
             f = relatorio.fechar(self._com_rascunho(bons), *_ano_mes(mes))
             meses.append({"mes": mes, "encerrado": mes < date.today().isoformat()[:7], "novos": sum(d["data"][:7] == mes for _, d in bons),
                           **{k: f[k] for k in ("anterior", "entrou", "saiu", "final")}})
-        return {"meses": meses, "fora": len(itens) - len(bons)}
+        return {"meses": meses, "fora": len(itens) - len(bons), **avisos}
 
     @ponte
     def auto_pdf(self, mes, itens):
@@ -320,7 +453,7 @@ class Api:
         prontos = self._itens(itens)
         if self._livro.verificar():
             raise Erro("O histórico está adulterado. Nada foi gravado.")
-        for h in {d["manuscrito"] for _, d in prontos if d.get("manuscrito")}:
+        for h in {d.get(k) for _, d in prontos for k in ("manuscrito", "nota")} - {None, ""}:
             self._livro.guardar_foto(self._foto_do_rascunho(h))
         self._livro.registrar_varios(prontos)
         self._guardar_rascunho(None)

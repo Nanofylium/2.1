@@ -4,7 +4,7 @@ import re
 import threading
 from datetime import date
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageStat
 
 from . import documentos
 from .livro import Erro
@@ -23,6 +23,17 @@ def preparar_foto(bruto):
     img.thumbnail((2000, 2000))
     saida = io.BytesIO()
     img.save(saida, "JPEG", quality=82)
+    return saida.getvalue()
+
+
+def escura(jpeg):
+    return ImageStat.Stat(Image.open(io.BytesIO(jpeg)).convert("L")).mean[0] < 60
+
+
+def girar(jpeg):
+    """Um quarto de volta para a direita."""
+    saida = io.BytesIO()
+    Image.open(io.BytesIO(jpeg)).transpose(Image.Transpose.ROTATE_270).save(saida, "JPEG", quality=90)
     return saida.getvalue()
 
 

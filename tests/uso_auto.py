@@ -14,10 +14,14 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.p
 import uso_real as U  # noqa: E402
 from uso_real import UM, certo, igual  # noqa: E402
 
-FOTOS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "manuscritos", n) for n in ("dezembro.jpg", "julho.jpg")]
+FOTOS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "manuscritos", n) for n in ("dezembro.jpg", "julho.jpg", "desarrumado.jpg")]
 # o que está escrito nas fotos, na ordem de data
 PAPEL = [("entrada", "2026-07-03", "2.600,00", "Roberto"), ("compra", "2026-07-05", "318,00", "Tintas Rio"),
          ("compra", "2026-07-16", "74,90", "Ferragem Lima"), ("compra", "2026-07-29", "450,00", "Loca Mais"),
+         ("compra", "2026-10-05", "420,00", "Silva"), ("compra", "2026-10-08", "350,00", "Carlos"),
+         ("entrada", "2026-10-19", "3.200,00", "Padaria Sol"), ("compra", "2026-10-28", "264,70", "Hidro Casa"),
+         ("entrada", "2026-11-03", "7.400,00", "Hotel Mar"), ("compra", "2026-11-12", "489,90", "Loja das Cores"),
+         ("compra", "2026-11-21", "150,00", "Posto"),
          ("compra", "2026-12-02", "87,50", "Ferragem Lima"), ("compra", "2026-12-04", "220,00", "João"),
          ("entrada", "2026-12-09", "5.300,00", "Clinica Vida"), ("compra", "2026-12-12", "96,00", "Bar do Zé"),
          ("compra", "2026-12-15", "2.118,40", "Casa do Telhado")]
@@ -25,6 +29,20 @@ PAPEL = [("entrada", "2026-07-03", "2.600,00", "Roberto"), ("compra", "2026-07-0
 
 def motores():
     return subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace").stdout.lower().count("llama-server.exe")
+
+
+def extras(pasta):
+    """A folha de dezembro fotografada de novo, o cupom de uma compra dela e um arquivo que não é foto."""
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFont
+    n = [os.path.join(pasta, x) for x in ("de-novo.jpg", "cupom.jpg", "estragada.jpg")]
+    ImageEnhance.Brightness(Image.open(FOTOS[0])).enhance(0.85).rotate(2, expand=True, fillcolor=(60, 50, 45)).save(n[0], quality=85)
+    im = Image.new("RGB", (900, 1000), "white")
+    for i, l in enumerate(("FERRAGEM LIMA LTDA", "CNPJ 11.222.333/0001-81", "CUPOM FISCAL ELETRONICO", "EMISSAO 02/12/2026 10:32", "1 PARAFUSO 50 UN X 1,75  87,50", "VALOR TOTAL R$ 87,50", "PAGAMENTO PIX")):
+        ImageDraw.Draw(im).text((40, 60 + 110 * i), l, fill="black", font=ImageFont.load_default(38))
+    im.save(n[1])
+    with open(n[2], "w") as f:
+        f.write("isto não é uma foto")
+    return n
 
 
 def auto(c, troca):
@@ -56,18 +74,20 @@ def auto(c, troca):
         antes = c.saldo()
         c.ir("auto")
         inicio = time.monotonic()
-        g.set_input_files("#o-fotos", FOTOS)
+        g.set_input_files("#o-fotos", FOTOS + extras(c.casa))
         g.wait_for_selector("#o-anda")
         c.foto("lendo")
-        g.wait_for_selector("#o-linhas .lin", timeout=1500000)
+        g.wait_for_selector("#o-linhas .lin", timeout=1900000)
         seg = time.monotonic() - inicio
         g.wait_for_timeout(1500)
         g.screenshot(path=os.path.join(c.fotos, "50-rascunho.jpg"), type="jpeg", quality=80, full_page=True)
         igual(motores(), 0)
         igual(c.saldo(), antes)  # o rascunho não mexe no caixa
         c.ir("auto")
-        return f"{seg:.0f} s para duas fotos"
-    p("Entregar as fotos e receber o rascunho, sem mexer no saldo", le)
+        t = c.texto("#o-folhas")
+        certo("folha repetida" in t and "nota fiscal" in t and "Não consegui abrir" in t and "Ligada à nota fiscal" in c.texto("#o-linhas"), t)
+        return f"{seg:.0f} s para cinco fotos. {t}"
+    p("Entregar seis arquivos e receber o rascunho, sem mexer no saldo", le)
 
     def compara():
         lido = [tuple(l.locator(f"[data-k={k}]").input_value() for k in ("tipo", "data", "valor", "quem")) for l in g.locator("#o-linhas .lin").all()]
@@ -77,9 +97,9 @@ def auto(c, troca):
         igual(datas, sorted(datas))
         igual(len(lido), len(PAPEL))
         campos = sum(a == b for x, y in zip(lido, PAPEL) for a, b in zip(x, y))
-        duvidas = g.locator("#o-linhas .duvida").count()
-        certo(campos >= 30, f"só {campos} de 36 campos certos")
-        return f"{campos} de 36 campos iguais ao papel, {duvidas} destacados"
+        duvidas = g.locator("#o-linhas .duv").count()
+        certo(campos >= 54, f"só {campos} de 64 campos certos")
+        return f"{campos} de 64 campos iguais ao papel, {duvidas} destacados"
     p("Comparar com o papel, em ordem de data", compara)
 
     def corrige():
@@ -95,6 +115,9 @@ def auto(c, troca):
                 if e.count() and not e.input_value():
                     e.fill("conforme o papel")
                     e.press("Tab")
+        while g.locator("[data-a=tira]:has-text('mesmo')").count():
+            g.locator("[data-a=dois]").first.click()
+            g.wait_for_timeout(300)
         while g.locator("[data-a=certo]").count():
             g.locator("[data-a=certo]").first.click()
         g.wait_for_timeout(1500)
@@ -122,7 +145,7 @@ def auto(c, troca):
         t = c.texto("#v-relatorios")
         certo("07/2026" in t and "12/2026" in t, t[:400])
         s = c.saldo()
-        igual(re.sub(r"\s", " ", s), "R$ 4.535,20")
+        igual(re.sub(r"\s", " ", s), "R$ 13.460,60")
         h = c.historico()
         certo("Histórico íntegro" in c.texto("#integ"))
         certo("Casa do Telhado" in h)
