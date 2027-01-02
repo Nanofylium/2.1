@@ -47,34 +47,24 @@ SEM_FORMA = "Não informada"
 MESES = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
 
 _T = {"type": "string"}
-CAMPOS = ("secao", "escrito", "data", "tipo", "quem", "descricao", "obra", "categoria", "forma", "valor")
-ESQUEMA = {"type": "object", "required": ["folha", "titulo", "lancamentos", "total", "saldos"], "properties": {
-    "folha": {"enum": ["manuscrito", "nota", "outro"]}, "titulo": _T, "total": _T,
-    "saldos": {"type": "array", "items": {"type": "object", "required": ["data", "valor"], "properties": {"data": _T, "valor": _T}}}, "lancamentos": {"type": "array", "items": {
-    "type": "object", "required": list(CAMPOS), "properties": {
-        **{c: _T for c in CAMPOS}, "tipo": {"enum": ["entrada", "compra", "incerto"]},
-        "categoria": {"enum": [*CATEGORIAS, ""]}, "forma": {"enum": [*FORMAS, ""]}}}}}}
-PEDIDO = """O texto abaixo é a cópia, feita por um leitor automático, de uma folha com o controle de dinheiro de uma pequena empresa de construção, em português do Brasil.
-A folha pode estar desarrumada: partes fora de ordem, duas colunas, anotações soltas. O leitor pode ter trocado alguma letra. Organize uma parte de cada vez.
-Em folha, diga o que a folha é: "manuscrito"; "nota" para nota fiscal ou cupom impresso; "outro" para o que não tem relação com dinheiro. Em "nota" e "outro", deixe lancamentos vazio.
-Em total, copie o total geral, se estiver escrito no fim. Senão, deixe vazio.
-Em saldos, ponha cada valor que o papel diz haver no caixa em uma data, como "valor no caixa" ou "saldo". Saldo não é lançamento.
-Em titulo, copie o título geral da folha, como o mês e o ano. Se não houver, deixe vazio.
-Em lancamentos, ponha cada compra, pagamento ou recebimento, uma vez só. Uma anotação pode ocupar várias linhas do papel: junte tudo até o valor dela. Não invente, não some e não pule nenhuma. Títulos e totais não são lançamentos.
-Se a primeira ou a última anotação estiver pela metade, porque continua em outra folha, copie a parte que aparece.
-- secao: o título da parte da folha em que a anotação está, como a data, o mês ou a obra. Se não houver, deixe vazio.
-- escrito: a anotação inteira, exatamente como está no texto.
-- data: dia/mês/ano. Se a data, o mês ou o ano só aparece no título da parte ou da folha, use o de lá. Se houver aspas ou "idem" no lugar da data, repita a de cima. Se não der para saber, deixe vazio.
-- tipo: "entrada" para dinheiro que a empresa recebeu; "compra" para dinheiro que saiu; "incerto" se não der para saber.
-- quem: a pessoa, loja ou empresa que pagou ou recebeu.
-- descricao: o que foi comprado ou o motivo.
-- obra: a obra ou o serviço, se estiver escrito na linha ou no título da parte. Senão, vazio.
+PEDIDO = """A lista abaixo são anotações copiadas de uma folha com o controle de dinheiro de uma pequena empresa de construção, em português do Brasil. Entre colchetes está o título da parte da folha.
+Para cada anotação, na mesma ordem, diga:
+- n: o número da anotação.
+- tipo: "entrada" para dinheiro que a empresa recebeu (recebi, entrou, veio de, pagamento recebido); "compra" para dinheiro que saiu; "incerto" se não der para saber.
+- quem: só o nome da pessoa, loja ou empresa que pagou ou recebeu, copiado da anotação. Não ponha o produto. Se não houver nome, deixe vazio.
+- descricao: o que foi comprado ou o motivo, sem o nome, sem a data e sem o valor.
+- obra: a obra ou o cliente da obra, se estiver escrito na anotação ou no título da parte. Senão, vazio.
 - categoria: o tipo de gasto, só para compra. Senão, vazio.
 - forma: como foi pago, se estiver escrito. Senão, vazio.
-- valor: o número exatamente como está escrito. Não corrija nem complete números.
+Exemplos: em "03/02 telha Casa Bela 90,00", quem é "Casa Bela" e descricao é "telha". Em "PEDREIRO JOSE MURO VALOR R$ 80", quem é "JOSE" e descricao é "PEDREIRO MURO". Em "LOJA SOL TINTA BRANCA R$ 50", quem é "LOJA SOL" e descricao é "TINTA BRANCA".
 
-Texto da folha:
+Anotações:
 """
+
+
+def _esquema(n):
+    campos = {"n": {"type": "integer"}, "tipo": {"enum": ["entrada", "compra", "incerto"]}, "quem": _T, "descricao": _T, "obra": _T, "categoria": {"enum": [*CATEGORIAS, ""]}, "forma": {"enum": [*FORMAS, ""]}}
+    return {"type": "object", "required": ["anotacoes"], "properties": {"anotacoes": {"type": "array", "minItems": n, "maxItems": n, "items": {"type": "object", "required": list(campos), "properties": campos}}}}
 
 
 # ---------- o que a IA escreveu vira rascunho ----------
@@ -112,60 +102,8 @@ def dia(t, hoje, titulo=""):
     return "", False
 
 
-def _certezas(pedacos):
-    """Menor certeza da IA em cada campo de cada lançamento, pelos pedaços de texto que ela escreveu."""
-    texto, pos = "", []
-    for p in pedacos:
-        pos.append((len(texto), p["logprob"]))
-        texto += p["token"]
-    saida = []
-    for m in re.finditer(r'"(%s)"\s*:\s*"((?:[^"\\]|\\.)*)"' % "|".join(CAMPOS), texto):
-        if m[1] == CAMPOS[0] or not saida:
-            saida.append({})
-        saida[-1][m[1]] = min((2.718281828 ** p for a, p in pos if m.start(2) <= a < m.end(2)), default=1.0)
-    return saida
-
-
 def _plano(t):
     return "".join(c for c in unicodedata.normalize("NFD", t.casefold()) if unicodedata.category(c) != "Mn")
-
-
-def rascunho(lidos, certezas, foto, hoje, titulo="", herdado=""):
-    """Lançamentos prontos para conferir. `duvidas` lista os campos que o sócio precisa olhar."""
-    saida = []
-    for i, x in enumerate(lidos):
-        certeza = certezas[i] if len(certezas) == len(lidos) else {}
-        t = {c: str(x.get(c) or "").strip()[:200] for c in CAMPOS}
-        if not any(t[c] for c in ("escrito", "data", "quem", "valor")):
-            continue
-        if not re.search(r"\d", t["valor"]) and (not t["escrito"] or _plano(t["escrito"]) in (_plano(titulo), _plano(t["secao"]))):
-            continue  # a IA às vezes repete o título como se fosse uma linha
-        if not re.search(r"\d", t["data"]):  # a data pode estar só no alto da parte
-            t["data"] = (re.findall(r"(?<!\d)\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*(?:20)?\d\d(?!\d)", t["secao"]) or [t["data"]])[0]
-        valor, (data, certa) = centavos(t["valor"]), dia(t["data"], hoje, f"{t['secao']} {titulo} {herdado}")
-        duvidas = {c for c, p in certeza.items() if p < CERTEZA}
-        # o valor e o dia têm de aparecer na cópia da linha; se não aparecem, uma das duas leituras está errada
-        so = lambda v: re.sub(r"\D", "", v)
-        if not valor or not re.fullmatch(r"(?i)\s*(r?\$)?\s*[\d.,]+(\s*reais)?\s*", t["valor"]) or so(t["valor"]) not in so(t["escrito"]):
-            duvidas.add("valor")
-        if re.search(r"\.\d{1,2}$|[.,]$", t["valor"]):
-            duvidas.add("valor")  # "1.00" tanto é um real quanto 1.000 cortado pela borda
-        if not certa or not re.search(r"(?<!\d)0?%d(?!\d)" % int(data[8:]), t["escrito"] + " " + t["secao"] + " " + titulo):
-            duvidas.add("data")
-        tipo = t["tipo"] if t["tipo"] in ("entrada", "compra") else "compra"
-        if t["tipo"] not in ("entrada", "compra"):
-            duvidas.add("tipo")
-        if not t["quem"]:
-            duvidas.add("quem")
-        if tipo == "compra" and not t["descricao"]:
-            duvidas.add("desc")
-        nomes = {"descricao": "desc"}
-        parte = t["secao"] + ": " if t["secao"] and _plano(t["secao"]) != _plano(titulo) else ""
-        saida.append({"foto": foto, "escrito": (parte + t["escrito"])[:300], "tipo": tipo, "data": data, "valor": valor, "quem": t["quem"], "desc": t["descricao"],
-                      "obra": t["obra"] or (t["descricao"] if tipo == "entrada" else ""), "categoria": t["categoria"] if t["categoria"] in CATEGORIAS else "Outros",
-                      "forma": t["forma"] if t["forma"] in FORMAS else SEM_FORMA,
-                      "duvidas": sorted({nomes.get(d, d) for d in duvidas} & {"valor", "data", "tipo", "quem", "desc"}), "parte": t["secao"], "pos": i})
-    return saida
 
 
 _DO_SALDO = set("valor saldo caixa empresa dinheiro total conta data hoje dia nesta nessa neste na no em do da de o a e r reais inicial final atual anterior abertura fechamento".split())
@@ -218,31 +156,109 @@ def _certeza_de(trecho, pedacos):
     return r
 
 
-def confere_com_o_texto(itens, saldos, total, texto, pedacos, h, hoje, titulo):
-    """Quem organiza não pode criar, mudar nem perder dinheiro: todo valor tem de estar no texto copiado, e todo valor do texto tem de aparecer no rascunho."""
-    linhas = [(x, m[0].strip()) for x in texto.split("\n") for m in _DINHEIRO.finditer(x)]
-    no_texto = {centavos(v) for v in re.findall(r"\d[\d.,]*", texto)}
-    for x in itens:
-        v = f"{x['valor'] // 100:,}".replace(",", ".") + f",{x['valor'] % 100:02d}"
-        formas = {v, v.replace(".", ""), v[:-3], v[:-3].replace(".", "")}
-        if x["valor"] not in no_texto or min(_certeza_de(f, pedacos) for f in formas) < CERTEZA:
-            x["duvidas"] = sorted({*x["duvidas"], "valor"})
-        if x["data"] and min(_certeza_de(f"{x['data'][8:]}{s}{x['data'][5:7]}", pedacos) for s in "/-.") < CERTEZA:
-            x["duvidas"] = sorted({*x["duvidas"], "data"})
-        if x["quem"] and min(_certeza_de(p, pedacos) for p in x["quem"].split()) < 0.5:
-            x["duvidas"] = sorted({*x["duvidas"], "quem"})
-    tem = Counter([x["valor"] for x in itens] + [x["valor"] for x in saldos] + [total])
-    for linha, v in linhas:
-        v = centavos(v)
-        if not v:
+_TOTAL = re.compile(r"^\W*(valor )?total\b(?!.*\b(loja|compra)\b)")
+_DIA = re.compile(r"(?<![\d/.,-])(\d{1,2}\s?[/.-]\s?\d{1,2}(?:\s?[/.-]\s?(?:20)?\d\d)?)(?![\d/,-]|\.\d)")
+_SO_DIA = re.compile(r"(?i)(?:data|dia)?\s*:?\s*(\d{1,2}\s?[/.-]\s?\d{1,2}(?:\s?[/.-]\s?(?:20)?\d\d)?)\s*:?")
+_DIA_N = re.compile(r"(?i)\s*dia\s+(\d{1,2})\b(?!\s*[/.,-]\s*\d)")
+_COMECA = re.compile(r"(?i)\s*(?:data\s*:?\s*|dia\s*:?\s*)?\d{1,2}\s?[/.-]\s?\d{1,2}\b|\s*dia\s+\d")
+_MES = re.compile(r"\b(%s)\b|(?<!\d)\d{1,2}\s*/\s*20\d\d(?!\d)" % "|".join(MESES))
+_CABECALHO = set("data dia descricao historico valor valores entrada entradas saida saidas saldo quem forma obra item r".split())
+_RECEBIDO = re.compile(r"\b(receb\w*|entrou|entradas?|veio d\w+)\b")
+
+
+def _mes_do_titulo(t):
+    """Mês e ano de um título, também quando está escrito 04/2026."""
+    m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(20\d\d)(?!\d)", t)
+    return f"{MESES[int(m[1]) - 1]} de {m[2]}" if m and 1 <= int(m[1]) <= 12 and not _DIA.search(t) else t
+
+
+def anotacoes(texto):
+    """Divide o texto em anotações. A data e o valor saem daqui, por regra, e nunca de quem organiza.
+
+    Cada valor em dinheiro fecha uma anotação. Devolve (título, [{secao, escrito, data, valor, mes, repetida}])."""
+    linhas = [x for x in (y.strip() for y in texto.split("\n")) if x]
+    saida, titulo, mes, secao, do_dia, resto = [], "", "", "", "", []
+
+    def fecha(valor):
+        escrito = " ".join(resto).strip()
+        resto.clear()
+        if escrito:
+            d = _DIA.search(_DINHEIRO.sub(" ", escrito)) or _DIA_N.search(escrito)
+            d, torta = d[1] if d else do_dia, False
+            if t := re.fullmatch(r"(\d)\s?[-.]\s?(\d)\s?/\s?(\d\d)", d):
+                d, torta = f"{t[1]}{t[2]}/{t[3]}", True  # "1-3/04" é um 13/04 com um risco no meio
+            saida.append({"secao": secao, "escrito": escrito, "data": d, "valor": valor, "mes": mes, "repetida": torta})
+
+    for i, x in enumerate(linhas):
+        proxima = linhas[i + 1] if i + 1 < len(linhas) else ""
+        valores = list(_DINHEIRO.finditer(x))
+        if not valores and _COMECA.match(x) and (m := re.search(r"(?<=\s)\d{2,6}$", x)) and not _SO_DIA.fullmatch(x) and not _DINHEIRO.match(proxima):
+            valores = [m]  # "gasolina 150", sem centavos
+        palavras = set(re.findall("[a-z]+", _plano(x)))
+        if not re.search(r"\d", x) and len(palavras) > 1 and palavras <= _CABECALHO:
+            continue  # o alto da tabela
+        if not valores:
+            if d := _SO_DIA.fullmatch(x):
+                if resto:
+                    resto.append(x)
+                else:
+                    do_dia, secao = d[1], x
+            elif not resto and palavras <= _DO_SALDO and palavras & {"data", "hoje", "saldo", "valor"} and not _COMECA.match(x):
+                resto.append(x)  # "caixa nesta data", com a data e o valor nas linhas de baixo
+            elif not _COMECA.match(x) and (_MES.search(_plano(x)) or re.match(r"(obra|servico)\b", _plano(x)) or _COMECA.match(proxima)):
+                if resto:
+                    fecha("")
+                if _MES.search(_plano(x)):
+                    mes, do_dia = _mes_do_titulo(x), ""
+                titulo, secao = titulo or x, "" if not titulo else x
+            else:
+                if resto and _COMECA.match(x):
+                    fecha("")  # a anterior ficou sem um valor legível
+                resto.append(x)
             continue
-        if tem[v] > 0:
-            tem[v] -= 1
-            continue
-        d = re.search(r"(?<!\d)\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?(?!\d)", linha)
-        itens.append({"foto": h, "escrito": linha[:300], "tipo": "compra", "data": dia(d[0], hoje, titulo)[0] if d else "", "valor": v, "quem": "", "desc": "", "obra": "", "categoria": "Outros",
-                      "forma": SEM_FORMA, "duvidas": ["data", "desc", "quem", "tipo", "valor"], "parte": "", "pos": len(itens)})
-    return itens
+        if resto and _COMECA.match(x) and _COMECA.match(resto[0]):
+            fecha("")
+        pos = 0
+        for v in valores:
+            resto.append(x[pos:v.end()].strip())
+            fecha(v[0].strip())
+            pos = v.end()
+        if fim := x[pos:].strip(" .;"):
+            saida[-1]["escrito"] += " " + fim  # a data, a forma de pagamento ou o resto do nome depois do valor
+            if (d := _DIA.search(fim)) and not _DIA.search(_DINHEIRO.sub(" ", saida[-1]["escrito"][:-len(fim)])):
+                saida[-1]["data"] = d[1]
+    if resto and (re.search(r"\d", " ".join(resto)) or not saida):
+        fecha("")
+    for a, b in zip(saida, saida[1:]):
+        if not b["data"] and a["data"]:  # aspas ou nada no lugar da data: a de cima, e o sócio confere
+            b["data"], b["repetida"], b["mes"] = a["data"], True, b["mes"] or a["mes"]
+    return titulo, saida
+
+
+def rascunho(anotadas, organizadas, pedacos, foto, hoje, titulo="", herdado=""):
+    """Lançamentos prontos para conferir. `duvidas` lista os campos que o sócio precisa olhar."""
+    saida = []
+    for i, a in enumerate(anotadas):
+        t = {c: str((organizadas[i] if i < len(organizadas) else {}).get(c) or "").strip()[:200] for c in ("tipo", "quem", "descricao", "obra", "categoria", "forma")}
+        duvidas, valor = set(), centavos(a["valor"])
+        data, certa = dia(a["data"], hoje, a["mes"] or titulo or herdado)
+        if not valor or _certeza_de(a["valor"], pedacos) < CERTEZA or re.search(r"\.\d{1,2}$|[.,]$", a["valor"]) or not re.search(r",\d\d$|\.\d{3}$|R\$", a["valor"] if "," in a["valor"] or "." in a["valor"] else a["escrito"]):
+            duvidas.add("valor")
+        if not certa or a["repetida"] or _certeza_de(a["data"], pedacos) < CERTEZA or (herdado and a["data"].count("/") + a["data"].count("-") < 2):
+            duvidas.add("data")
+        tipo = "entrada" if _RECEBIDO.search(_plano(a["escrito"] + " " + a["secao"])) else t["tipo"]
+        if tipo not in ("entrada", "compra"):
+            duvidas.add("tipo")
+            tipo = "compra"
+        if not t["quem"] or _plano(t["quem"]) not in _plano(a["escrito"]) or min(_certeza_de(p, pedacos) for p in t["quem"].split()) < 0.5:
+            duvidas.add("quem")
+        if tipo == "compra" and not t["descricao"]:
+            duvidas.add("desc")
+        parte = a["secao"] + ": " if a["secao"] and _plano(a["secao"]) not in _plano(a["escrito"]) else ""
+        saida.append({"foto": foto, "escrito": (parte + a["escrito"])[:300], "tipo": tipo, "data": data, "valor": valor, "quem": t["quem"], "desc": t["descricao"],
+                      "obra": t["obra"] or (t["descricao"] if tipo == "entrada" else ""), "categoria": t["categoria"] if t["categoria"] in CATEGORIAS else "Outros",
+                      "forma": t["forma"] if t["forma"] in FORMAS else SEM_FORMA, "duvidas": sorted(duvidas), "parte": a["secao"], "pos": i})
+    return saida
 
 
 # ---------- a IA ----------
@@ -510,18 +526,19 @@ class IA:
         self.texto = texto
         if len(re.findall(r"\d", texto)) < 3:
             return {"folha": "outro", "titulo": "", "total": 0, "saldos": [], "itens": []}
-        r, certezas = self._pergunta(organiza, None, PEDIDO + "\n" + texto, max_tokens=5000, response_format={"type": "json_schema", "json_schema": {"name": "lancamentos", "schema": ESQUEMA, "strict": True}})
-        lido = json.loads(r)
-        titulo = lido.get("titulo") or ""
+        if re.search(r"(?i)cupom fiscal|nota fiscal|nfc-?e|danfe|\bcnpj\b|consumidor", texto):
+            return {"folha": "nota", "titulo": "", "total": 0, "saldos": [], "itens": []}
+        titulo, anotadas = anotacoes(texto)
+        total = next((centavos(a["valor"]) for a in anotadas if _TOTAL.search(_plano(a["escrito"]))), 0)
+        anotadas = [a for a in anotadas if not _TOTAL.search(_plano(a["escrito"]))]
+        # o saldo não precisa de quem nem de descrição, e sai antes para não confundir quem organiza
+        crus, saldos, total = separa_saldos([{"escrito": a["escrito"], "valor": centavos(a["valor"]), "data": dia(a["data"], date.today(), a["mes"] or titulo)[0], "a": a} for a in anotadas], [], total)
+        anotadas, lido = [x["a"] for x in crus], []
+        if anotadas:
+            lista = "\n".join(f"{n}. " + (f"[{a['secao'] or titulo}] " if a["secao"] or titulo else "") + a["escrito"] for n, a in enumerate(anotadas, 1))
+            r, _ = self._pergunta(organiza, None, PEDIDO + lista, max_tokens=4500, response_format={"type": "json_schema", "json_schema": {"name": "anotacoes", "schema": _esquema(len(anotadas)), "strict": True}})
+            lido = json.loads(r)["anotacoes"]
         # folha sem título costuma continuar a anterior: o mês e o ano vêm de lá, e o sócio confere
-        herdado = anterior if not re.search("|".join(k[:3] for k in MESES) + r"|20\d\d", _plano(titulo)) else ""
-        itens = rascunho(lido["lancamentos"], _certezas(certezas), h, date.today(), titulo, herdado)
-        if herdado:
-            for x in itens:
-                if x["data"][:4] not in x["escrito"] and "data" not in x["duvidas"]:
-                    x["duvidas"] = sorted([*x["duvidas"], "data"])
-        saldos = [{"data": dia(x["data"], date.today(), titulo)[0], "valor": centavos(x["valor"])} for x in lido.get("saldos") or [] if centavos(x["valor"])]
-        itens, saldos, total = separa_saldos(itens, saldos, centavos(lido.get("total")))
-        if lido.get("folha") == "manuscrito":
-            itens = confere_com_o_texto(itens, saldos, total, texto, pedacos, h, date.today(), f"{titulo} {herdado}")
-        return {"folha": lido.get("folha") or "manuscrito", "titulo": titulo[:100], "total": total, "saldos": saldos, "itens": itens}
+        herdado = anterior if not any(a["mes"] for a in anotadas) else ""
+        itens = rascunho(anotadas, lido, pedacos, h, date.today(), titulo, herdado)
+        return {"folha": "manuscrito", "titulo": next((a["mes"] for a in anotadas[::-1] if a["mes"]), titulo)[:100], "total": total, "saldos": saldos, "itens": itens}
