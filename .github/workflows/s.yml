@@ -1,7 +1,26 @@
 name: Sonda
 on: {push: {branches: [sonda-correio]}}
-permissions: {contents: read}
+permissions: {contents: read, actions: read}
 jobs:
-  lista:
+  olho:
+    strategy:
+      fail-fast: false
+      matrix:
+        m:
+          - {n: paddle18, p: "OCR:", a: "Xylolabs/PaddleOCR-VL-1.8-GGUF:PaddleOCR-VL-1.8-Q8_0.gguf", v: "Xylolabs/PaddleOCR-VL-1.8-GGUF:mmproj-PaddleOCR-VL-1.8-Q8_0.gguf"}
+          - {n: glm, p: "Text Recognition:", a: "ggml-org/GLM-OCR-GGUF:GLM-OCR-Q8_0.gguf", v: "ggml-org/GLM-OCR-GGUF:mmproj-GLM-OCR-Q8_0.gguf"}
+          - {n: lighton1, p: "", a: "prithivMLmods/LightOnOCR-3-1B-GGUF:LightOnOCR-3-1B.Q8_0.gguf", v: "prithivMLmods/LightOnOCR-3-1B-GGUF:LightOnOCR-3-1B.mmproj-bf16.gguf"}
+          - {n: lighton08, p: "", a: "prithivMLmods/LightOnOCR-3-0.8B-GGUF:LightOnOCR-3-0.8B.Q8_0.gguf", v: "prithivMLmods/LightOnOCR-3-0.8B-GGUF:LightOnOCR-3-0.8B.mmproj-bf16.gguf"}
+          - {n: minicpmjev, p: "Transcreva todo o texto manuscrito desta folha, linha por linha, com datas e valores exatamente como escritos.", a: "openbmb/MiniCPM-OCR-Jev-gguf:MiniCPM-OCR-Jev-Q4_K_M.gguf", v: "openbmb/MiniCPM-OCR-Jev-gguf:mmproj-model-f16.gguf"}
+          - {n: bon4, p: "Transcreva todo o texto manuscrito desta folha, linha por linha, com datas e valores exatamente como escritos.", a: "prism-ml/Ternary-Bonsai-2-4B-gguf:Ternary-Bonsai-2-4B-Q2_0.gguf", v: "prism-ml/Ternary-Bonsai-2-4B-gguf:Ternary-Bonsai-2-4B-mmproj-Q8_0.gguf"}
+          - {n: qwen2, p: "Transcreva todo o texto manuscrito desta folha, linha por linha, com datas e valores exatamente como escritos.", a: "unsloth/Qwen3.5-2B-GGUF:Qwen3.5-2B-Q4_K_M.gguf", v: "unsloth/Qwen3.5-2B-GGUF:mmproj-F16.gguf"}
+    name: "olho-${{ matrix.m.n }}"
     runs-on: ubuntu-latest
-    steps: [{uses: actions/checkout@v4}, {run: python3 lista.py}]
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: t, path: ab, run-id: "53178369689", github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {name: t, path: c, run-id: "53179618554", github-token: "${{ github.token }}"}
+      - run: pip install -q pillow cryptography && python3 -u mede4.py "${{ matrix.m.n }}" "${{ matrix.m.p }}" "${{ matrix.m.a }}" "${{ matrix.m.v }}"
