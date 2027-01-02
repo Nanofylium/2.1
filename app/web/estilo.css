@@ -88,3 +88,13 @@ button:disabled{opacity:.55;cursor:wait}
 @media(max-width:1000px){.grafs{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.achado{grid-template-columns:minmax(0,1fr)}.achado button{grid-column:1;grid-row:auto;justify-self:start;margin-top:8px}}
 .rel{border-top:1px solid var(--line);padding:16px 0}.rel>b{font-size:18px}.rel p{margin:2px 0;max-width:none}.rel .act{margin-top:10px}.rel button{min-height:38px;padding:5px 14px;font-size:17px}
+.faixa-treino{background:#FFC94D;color:#111;border-radius:4px;padding:10px 16px;margin:0 0 20px;max-width:none}
+.treino aside{border-right-color:#FFC94D}
+.ola{border:1px solid #6b6461;background:var(--panel);border-radius:6px;padding:20px 24px;margin:0 0 24px}.ola h2{margin-bottom:6px}.ola .act{margin-top:14px}#g-fim{margin-top:18px}#g-fim p{margin:4px 0 0}
+.ajuda{min-height:38px;padding:5px 14px;font-size:17px;margin:4px 0 14px}
+#g-lista h2{margin:30px 0 10px}.guia{margin:0;border-top:1px solid var(--line)}.guia summary{color:#fff;padding:13px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px}.guia summary::-webkit-details-marker{display:none}.guia summary:hover b{text-decoration:underline}
+.guia summary b{font-size:18px;font-weight:600}.guia summary small{grid-column:1/-1;color:var(--soft);font-size:14px}.guia .feito{font-size:14px;font-weight:600;color:var(--soft)}.guia ol{margin:0 0 14px;padding-left:22px;max-width:66ch}.guia li{margin-bottom:6px}.guia button{margin-bottom:18px;min-height:40px;padding:6px 16px;font-size:18px}
+.driver-popover.passo{font-family:Barlow,Arial,sans-serif;color:#111;border-radius:6px;padding:18px;max-width:340px}.passo .driver-popover-title{font:800 24px/1.1 "Barlow Condensed",sans-serif;padding-right:24px}.passo .driver-popover-description{font-size:16px}.passo .driver-popover-instruction{font-size:16px;font-weight:600;color:#111}.passo .driver-popover-progress-text{font-size:14px;color:#555}
+.passo .driver-popover-close-btn{color:#555}.passo .driver-popover-feedback{font-size:15px;color:#A01810;font-weight:600}.passo .driver-popover-footer .driver-popover-next-btn{background:var(--red);border-color:var(--red);color:#fff;font:700 18px "Barlow Condensed",sans-serif;padding:8px 18px;text-shadow:none}.passo .driver-popover-footer .driver-popover-next-btn:hover{background:var(--deep)}
+.passo .ex{display:block;margin-top:10px;font-weight:600}
+.guia .ok-feito{color:#fff}

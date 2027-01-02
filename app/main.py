@@ -79,6 +79,7 @@ class Api:
         self._carimbando = threading.Lock()
         self._ia = manuscrito.IA(pasta_dados())
         self._auto = threading.RLock()
+        self._treino, self._abrindo = None, threading.Lock()
 
     def _logado(self):
         if not self._livro.eu:
@@ -87,7 +88,54 @@ class Api:
     @ponte
     def inicio(self):
         s = list(self._livro.socios().values())
-        return {"versao": VERSAO, "socios": s, "podeCriar": len(s) < 2, "categorias": CATEGORIAS, "eu": self._livro.eu}
+        return {"versao": VERSAO, "socios": s, "podeCriar": len(s) < 2, "categorias": CATEGORIAS, "eu": self._livro.eu, "treino": False, "guia": ""}
+
+    # ---------- aprender ----------
+    # O que já foi praticado fica só neste computador, fora do histórico
+    def _feitos(self):
+        return json.loads(self._livro._config("guias", "[]"))
+
+    @ponte
+    def aprender(self):
+        feitos = self._feitos()
+        return {"feitos": feitos, "boasvindas": not feitos and not self._livro._config("sem_boasvindas", "")}
+
+    @ponte
+    def dispensar_boasvindas(self):
+        self._livro._gravar_config("sem_boasvindas", "1")
+
+    def _guia_feito(self, guia):
+        feitos = self._feitos()
+        if re.fullmatch(r"[a-z]{1,30}", str(guia)) and guia not in feitos:
+            self._livro._gravar_config("guias", json.dumps(feitos + [guia]))
+
+    @ponte
+    def abrir_treino(self, guia=""):
+        """Outra janela, com um caixa inventado. Não precisa de senha: não há nada da empresa nela."""
+        import webview
+        from .treino import Treino
+        guia = str(guia) if re.fullmatch(r"[a-z]{0,30}", str(guia)) else ""
+        with self._abrindo:
+            if self._treino:
+                j = self._treino._janela
+                j.restore()
+                j.show()
+                if guia:
+                    j.evaluate_js(f"comecaGuia('{guia}')")
+                return
+            t = Treino(guia, self._guia_feito, self._feitos)
+            t._janela = webview.create_window("Caixa AJ, TREINO", os.path.join(WEB, "index.html"), js_api=t, width=1200, height=820, min_size=(420, 600),
+                                              background_color="#111111", maximized=_tela_pequena())
+            self._treino = t
+
+            def fechou():
+                self._treino = None
+                t._encerrar()
+            t._janela.events.closed += fechou
+
+    def _fechar_treino(self):
+        if self._treino:
+            threading.Thread(target=self._treino._janela.destroy, daemon=True).start()
 
     @ponte
     def licencas(self):
@@ -1109,6 +1157,10 @@ def autoteste(saida):
                 while ia.estado()["etapa"]:
                     time.sleep(0.5)
                 assert ia.pronta(), ia.erro
+            from .treino import Treino
+            treino = Treino("conhecer")
+            assert treino.painel()["dados"]["entrou"] == 16_500_00
+            j2 = treino._janela = webview.create_window("autoteste do treino", os.path.join(WEB, "index.html"), js_api=treino, hidden=True)
             j = webview.create_window("autoteste", os.path.join(WEB, "index.html"), js_api=api, hidden=True)
             api._janela = j
 
@@ -1126,10 +1178,17 @@ def autoteste(saida):
                         if res["painel"]:
                             break
                         time.sleep(0.5)
+                    for _ in range(60):
+                        res["guia"] = j2.evaluate_js("typeof guiaAtual==='undefined'?'':guiaAtual?.getActiveStep()?.popover.title||''")
+                        if res["guia"]:
+                            break
+                        time.sleep(0.5)
                 finally:
+                    j2.destroy()
                     j.destroy()
             webview.start(olhar)
-            assert res.get("tela") == "login" and res.get("painel"), res
+            assert res.get("tela") == "login" and res.get("painel") and res.get("guia") == "O saldo", res
+            treino._encerrar()
             api._livro.db.close()
         res["ok"] = True
     except BaseException as e:
@@ -1192,6 +1251,7 @@ def principal():
     threading.Thread(target=api._religar, daemon=True).start()
     api._janela = webview.create_window("Caixa AJ", os.path.join(WEB, "index.html"), js_api=api,
                                         width=1200, height=820, min_size=(420, 600), background_color="#111111", maximized=_tela_pequena())
+    api._janela.events.closed += api._fechar_treino  # senão a janela do treino manteria o programa aberto
     api._ia.guardar()
     webview.start()
     api._ia.cancelar()

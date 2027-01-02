@@ -22,7 +22,17 @@ Programa para Windows em que os dois sócios da AJ Serviços de Construção reg
 - **Código da nota:** lê o QR code ou o código de barras e identifica quem emitiu, o número e o uso repetido da mesma nota. Não consulta a Receita.
 - **Banco:** compara o extrato OFX com o que foi declarado e mostra o que ficou de fora.
 - **Correção:** entra como novo registro. O original continua visível.
+- **Aprender:** o programa ensina a usá-lo. São 25 guias por situação, de "recebi de um cliente" a "o computador quebrou", com busca. Em 12 deles dá para praticar, com balões do [driver.js](https://github.com/kamranahmedse/driver.js) que apontam onde clicar e esperam a pessoa fazer. Veja [Treino](#treino).
 - **Pontos para conferir:** compra repetida, mesma nota usada duas vezes, valor diferente da nota, sem nota, fora do padrão ou declarada com atraso.
+
+## Treino
+
+O treino abre outra janela do mesmo programa, com um caixa inventado. Funciona antes de criar a conta, sem senha e sem internet.
+
+- **Não toca no caixa da empresa.** Usa outro livro, em uma pasta temporária que é apagada ao fechar. Envio, importação, exportação e assinatura digital ficam desligados, e os PDFs salvos dizem que são de treino.
+- Cada guia começa do mesmo ponto: um mês terminado, duas obras e uma sócia de exemplo que já assinou.
+- A nota, a folha de caderno e o extrato são de exemplo. A nota é lida de verdade. A leitura da folha já vem pronta, com um erro de propósito para a pessoa corrigir.
+- O progresso fica só no computador. Em cada tela, **Como usar esta tela** abre o guia dela.
 
 ## Botão Auto
 
@@ -159,6 +169,8 @@ A cada envio ao GitHub, o fluxo em `.github/workflows/exe.yml` testa, gera e tes
 - `app/correio.py`: cópia cifrada na rede
 - `app/copia.py`: cópia entre os bancos de dados dos sócios
 - `servidor/`: banco de dados e servidor alugado
+- `app/treino.py`: caixa inventado do treino
+- `app/web/aprender.js`: guias e passos do treino
 - `app/relatorio.py`: livro-caixa mensal
 - `app/documentos.py`: CPF e CNPJ
 - `app/web/`: telas

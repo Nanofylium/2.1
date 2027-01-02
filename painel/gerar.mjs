@@ -1,6 +1,6 @@
-// Gera app/web/painel-bi.js e as licenças dele. Uso: npm ci && node gerar.mjs
+// Gera app/web/painel-bi.js, copia o driver.js dos guias e junta as licenças. Uso: npm ci && node gerar.mjs
 import {build} from 'esbuild';
-import {readFileSync, readdirSync, writeFileSync} from 'node:fs';
+import {copyFileSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 
 const GW = 'node_modules/@kanaries/graphic-walker/dist/';
@@ -76,5 +76,9 @@ const r = await build({
   legalComments: 'none', charset: 'utf8', alias: {'@kanaries/graphic-walker': './' + GW + 'index.js'},
 });
 anotar(r.metafile);
+// Os guias de Aprender usam o driver.js como veio
+copyFileSync('node_modules/driver.js/dist/driver.js.iife.js', '../app/web/guia-driver.js');
+copyFileSync('node_modules/driver.js/dist/driver.css', '../app/web/guia-driver.css');
+usados.add('node_modules/driver.js/dist/driver.js.iife.js');
 if (feitas.size !== 4) throw new Error('Só foram feitas as trocas: ' + [...feitas]);
 console.log((Object.values(r.metafile.outputs)[0].bytes / 1e6).toFixed(1), 'MB,', licencas(), 'pacotes com licença');

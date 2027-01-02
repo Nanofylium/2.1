@@ -58,7 +58,14 @@ async function agir(f, err) {
 async function porta(criar) {
   const i = await api('inicio');
   socios = i.socios;
+  if (i.treino && !TREINO) ligaTreino();
   $('c-categoria').innerHTML = i.categorias.map(c => `<option>${esc(c)}</option>`).join('');
+  if (i.treino) {  // já entra, sem senha
+    await abrir();
+    location.hash = 'aprender';
+    if (i.guia) await comecaGuia(i.guia);
+    return;
+  }
   $('app').hidden = true;
   $('porta').hidden = false;
   criar = criar || !socios.length;
@@ -77,6 +84,7 @@ async function abrir() {
   document.body.dataset.pronto = 'caixa';
   location.hash = 'caixa';
   await pinta();
+  await aprender();
   if (voltar && voltar === (await api('inicio')).eu) location.hash = 'auto';
   voltar = '';
   await enviar(true);
@@ -103,6 +111,7 @@ $('f-criar').addEventListener('submit', e => {
 $('p-novo').addEventListener('click', () => porta(true));
 $('k-volta').addEventListener('click', () => porta());
 async function sair() {
+  if (TREINO) return api('fechar_treino');
   await api('sair');
   P = null;
   todosAlertas = false;
@@ -123,10 +132,10 @@ $('b-sair').addEventListener('click', () => agir(sair));
 // Sai sozinho depois de 10 minutos parado
 let parado = Date.now(), voltar = '';  // quem deixou o Auto lendo volta direto para ele
 ['pointerdown', 'keydown'].forEach(n => addEventListener(n, () => { parado = Date.now(); }));
-setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(async () => { voltar = location.hash === '#auto' ? (await api('inicio')).eu : ''; await sair(); }); }, 15000);
+setInterval(() => { if (P && !TREINO && !ocupado && Date.now() - parado > 6e5) agir(async () => { voltar = location.hash === '#auto' ? (await api('inicio')).eu : ''; await sair(); }); }, 15000);
 
 /* ---------- telas ---------- */
-const VISTAS = ['caixa', 'auto', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'relatorios', 'socios'];
+const VISTAS = ['caixa', 'auto', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'relatorios', 'socios', 'aprender'];
 function rota() {
   const h = VISTAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'caixa';
   VISTAS.forEach(v => { $('v-' + v).hidden = v !== h; });
@@ -139,7 +148,7 @@ function rota() {
   if (!$('z-mes').value) $('z-mes').value = mesPassado();
   for (const i of ['e-data', 'c-data']) if (!$(i).value) $(i).value = hoje();
   scrollTo(0, 0);
-  if (P) (h === 'painel' ? graficos() : h === 'livro' ? contas() : h === 'auto' ? auto() : h === 'relatorios' ? relatorios() : Promise.resolve()).catch(e => toast(e.message));
+  if (P) (h === 'painel' ? graficos() : h === 'livro' ? contas() : h === 'auto' ? auto() : h === 'relatorios' ? relatorios() : h === 'aprender' ? aprender() : Promise.resolve()).catch(e => toast(e.message));
 }
 addEventListener('hashchange', rota);
 
@@ -938,4 +947,5 @@ $('fk').addEventListener('submit', e => {
 /* ---------- início ---------- */
 rota();
 const comeca = () => porta().catch(e => toast(e.message));
-window.pywebview?.api?.inicio ? comeca() : addEventListener('pywebviewready', comeca, {once: true});
+// só depois de o aprender.js, que vem em seguida, estar carregado
+addEventListener('DOMContentLoaded', () => { window.pywebview?.api?.inicio ? comeca() : addEventListener('pywebviewready', comeca, {once: true}); });

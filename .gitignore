@@ -10,6 +10,7 @@ app/web/licencas.txt
 # gerados por painel/gerar.mjs
 node_modules/
 app/web/painel-bi.js
+app/web/guia-driver.*
 app/web/painel-licencas.txt
 servidor/pocketbase*
 servidor/base*
