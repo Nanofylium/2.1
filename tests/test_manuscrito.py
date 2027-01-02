@@ -235,6 +235,7 @@ def test_duvidas():
     d = lambda texto="05/11/2026 areia Silva 90,00", p=(), **k: le(texto, [{"token": a, "logprob": b} for a, b in p], **{"quem": "Silva", **k})[0]["duvidas"]
     assert d() == []
     assert d("05/11 areia Silva 90,00") == ["data"] and d(tipo="incerto") == ["tipo"] and d(quem="") == d(quem="Souza") == ["quem"] and d(descricao="") == ["desc"]
+    assert d(tipo="entrada") == ["tipo"] and d("05/11/2026 recebi Silva 90,00", tipo="compra") == []
     # o leitor hesitou em um algarismo do valor, ou da data
     assert d(p=[("05/11/2026 areia Silva ", -0.01), ("9", -1), ("0,00", -0.01)]) == ["valor"]
     assert d(p=[("05", -1), ("/11/2026 areia Silva 90,00", -0.01)]) == ["data"]

@@ -270,7 +270,10 @@ def rascunho(anotadas, organizadas, pedacos, foto, hoje, titulo="", herdado=""):
             duvidas.add("valor")
         if not certa or a["repetida"] or _certeza_de(a["data"], pedacos) < CERTEZA or (herdado and a["data"].count("/") + a["data"].count("-") < 2):
             duvidas.add("data")
-        tipo = "entrada" if _RECEBIDO.search(_plano(a["escrito"] + " " + a["secao"])) else t["tipo"]
+        recebido = _RECEBIDO.search(_plano(a["escrito"] + " " + a["secao"]))
+        tipo = "entrada" if recebido else t["tipo"]
+        if tipo == "entrada" and not recebido:
+            duvidas.add("tipo")  # a folha não diz que foi recebido: trocar uma compra por entrada mudaria o saldo em dobro
         if tipo not in ("entrada", "compra"):
             duvidas.add("tipo")
             tipo = "compra"
