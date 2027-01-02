@@ -146,7 +146,7 @@ jobs:
       - name: Juntar
         shell: pwsh
         run: |
-          pip install $(Select-String -Path requirements.txt -Pattern '^cryptography==').Line
+          pip install (Select-String -Path requirements.txt -Pattern '^(cryptography|pillow)==').Line
           python -c "from app.manuscrito import MODELO; [print(a['url'], a['nome']) for a in MODELO['arquivos']]" | ForEach-Object { $u, $n = $_ -split ' '; curl.exe -sSfL --retry 5 --create-dirs -o "ia-de/$n" $u; if ($LASTEXITCODE -ne 0) { throw $n } }
           New-Item -ItemType Directory dist | Out-Null
           python -m app.embutida pequeno/CaixaAJ.exe ia-de dist/CaixaAJ.exe
