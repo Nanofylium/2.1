@@ -58,7 +58,7 @@ Escolha todas juntas, até 30, em qualquer ordem. Cada linha mostra de qual foto
 
 ### O que é preciso saber
 
-- **A foto não sai do computador.** A IA é um modelo aberto, rodado pelo [llama.cpp](https://github.com/ggml-org/llama.cpp) dentro do próprio programa. O modelo (3,4 GB) vem dentro do `.exe` completo. Ao abrir pela primeira vez, o programa o guarda na pasta de dados e confere o SHA-256, e as versões seguintes já o encontram. No `.exe` pequeno, ele é baixado uma vez.
+- **A foto não sai do computador.** A IA é um modelo aberto, rodado pelo [llama.cpp](https://github.com/ggml-org/llama.cpp) dentro do próprio programa. São duas IAs pequenas, de 2,2 GB ao todo, que rodam em computadores com 4 GB de memória: uma copia o texto da folha e a outra separa nome, descrição e tipo. A data e o valor saem do texto copiado por regra fixa, sem passar pela segunda. Elas vêm dentro do `.exe` completo. Ao abrir pela primeira vez, o programa as guarda na pasta de dados (ou ao lado do `.exe`, se o disco estiver cheio) e confere o SHA-256, e as versões seguintes já as encontram. No `.exe` pequeno, elas são baixadas uma vez.
 - **Nenhuma IA lê letra de mão com exatidão garantida.** Ela pode errar sem ficar em dúvida. Compare todas as linhas com a foto, sobretudo os valores.
 - **O manuscrito não substitui a nota fiscal.** A foto fica guardada com os lançamentos, e a compra continua aparecendo como "sem nota".
 - Os dois sócios precisam desta versão: as anteriores não reconhecem lançamentos feitos pelo Auto.

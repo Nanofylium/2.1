@@ -14,7 +14,8 @@
 | [iroh](https://github.com/n0-computer/iroh) | Liga os computadores dos sócios sem servidor alugado | MIT ou Apache-2.0 |
 | [nostr-sdk](https://github.com/rust-nostr/nostr), do protocolo aberto [Nostr](https://github.com/nostr-protocol/nips) | Cópia cifrada na rede | MIT |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | Roda a IA que lê o manuscrito, neste computador | MIT |
-| [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), convertido pela [Unsloth](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | IA que lê o manuscrito, dentro do .exe completo ou baixada no primeiro uso | Apache-2.0 |
+| [LightOnOCR-3-0.8B](https://huggingface.co/lightonai/LightOnOCR-3-0.8B), convertido por [prithivMLmods](https://huggingface.co/prithivMLmods/LightOnOCR-3-0.8B-GGUF) | IA que copia o texto do manuscrito, dentro do .exe | Apache-2.0 |
+| [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B), convertido pela [Unsloth](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) | IA que separa nome, descrição e tipo no texto copiado, dentro do .exe | Apache-2.0 |
 | [pyHanko](https://github.com/MatthiasValvekens/pyHanko) | Assina PDF com certificado digital | MIT |
 | [ReportLab](https://www.reportlab.com/opensource/) | Livro-caixa em PDF | BSD-3-Clause |
 | Pillow e NumPy | Tratamento das fotos | MIT-CMU e BSD-3-Clause |

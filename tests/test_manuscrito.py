@@ -34,10 +34,17 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(h): h.manda({})
     def do_POST(h):
         assert h.headers["Authorization"] == "Bearer " + os.environ["LLAMA_API_KEY"]
-        u = json.loads(h.rfile.read(int(h.headers["Content-Length"])))["messages"][0]["content"][0]["image_url"]["url"]
-        t = open(os.environ["FALSA"], encoding="utf-8").read()
-        if "por_foto" in t:
-            t = json.dumps(json.loads(t)["por_foto"][hashlib.sha256(base64.b64decode(u.split(",")[1])).hexdigest()], ensure_ascii=False)
+        c = json.loads(h.rfile.read(int(h.headers["Content-Length"])))["messages"][0]["content"]
+        t = json.load(open(os.environ["FALSA"], encoding="utf-8"))
+        folhas = list(t["por_foto"].values()) if "por_foto" in t else [t]
+        if isinstance(c, list):  # o leitor: copia a folha
+            assert "--mmproj" in a
+            x = t["por_foto"][hashlib.sha256(base64.b64decode(c[0]["image_url"]["url"].split(",")[1])).hexdigest()] if "por_foto" in t else t
+            t = "\\n".join(l["escrito"] for l in x["lancamentos"])
+        else:  # quem organiza: uma resposta para cada anotação da lista
+            assert "--mmproj" not in a
+            lista = [l.split(". ", 1)[1] for l in c.split("Anotações:\\n")[1].split("\\n")]
+            t = json.dumps({"anotacoes": [next(l for x in folhas for l in x["lancamentos"] if l["escrito"] == e) for e in lista]}, ensure_ascii=False)
         h.manda({"choices": [{"finish_reason": "stop", "message": {"content": t}, "logprobs": {"content": [{"token": c, "logprob": 0} for c in t]}}]})
 http.server.HTTPServer(("127.0.0.1", int(a[a.index("--port") + 1])), H).serve_forever()
 ''' % sys.executable
@@ -48,9 +55,9 @@ def linha(**k):
 
 
 LIDO = {"lancamentos": [
-    linha(escrito="10/11 tinta Loja das Cores 489,90", data="10/11/2026", quem="Loja das Cores", descricao="tinta", valor="489,90"),
-    linha(escrito="03/11 recebi Condomínio Aurora 12.000,00", data="03/11/2026", tipo="entrada", quem="Condomínio Aurora", valor="12.000,00"),
-    linha(escrito="08/12 gasolina Posto 150", data="08/12", quem="Posto", descricao="gasolina", categoria="Combustível e transporte", forma="Pix", valor="150")]}
+    linha(escrito="10/11/2026 tinta Loja das Cores 489,90", data="10/11/2026", quem="Loja das Cores", descricao="tinta", valor="489,90"),
+    linha(escrito="03/11/2026 recebi Condomínio Aurora 12.000,00", data="03/11/2026", tipo="entrada", quem="Condomínio Aurora", valor="12.000,00"),
+    linha(escrito="08/12 gasolina Posto 150,00", data="08/12", quem="Posto", descricao="gasolina", categoria="Combustível e transporte", forma="Pix", valor="150")]}
 
 
 def foto(cor="white", nome="a.jpg"):
@@ -71,7 +78,7 @@ def api(tmp_path, monkeypatch):
     dados = os.urandom(3000)
     (tmp_path / "origem").write_bytes(dados)
     arq = {"url": (tmp_path / "origem").as_uri(), "sha256": hashlib.sha256(dados).hexdigest(), "tamanho": 3000}
-    monkeypatch.setattr(M, "MODELO", {"nome": "teste", "arquivos": [{"nome": "m.gguf", **arq}, {"nome": "p.gguf", **arq}]})
+    monkeypatch.setattr(M, "MODELO", {"nome": "teste", "arquivos": [{"nome": n + ".gguf", **arq} for n in "mpt"]})
     monkeypatch.setattr("app.main.pasta_dados", lambda: str(tmp_path))
     a = Api(L.Livro(str(tmp_path / "c.db")))
     a._livro.criar_socio("Ana", SENHA, True)
@@ -181,10 +188,30 @@ def test_ia_dentro_do_exe_e_guardada_sem_internet(api, tmp_path, monkeypatch):
     assert certo(api.auto_estado())["dentro"]
     api._ia.guardar()
     e = espera(api)
-    assert e["pronta"] and not e["erro"] and sorted(os.listdir(api._ia.pasta)) == ["m.gguf", "p.gguf"]
+    assert e["pronta"] and not e["erro"] and sorted(os.listdir(api._ia.pasta)) == ["m.gguf", "p.gguf", "t.gguf"]
     antes = os.stat(os.path.join(api._ia.pasta, "m.gguf")).st_mtime_ns
     api._ia.guardar()  # a próxima versão já encontra a IA e não copia de novo
     assert not api._ia.etapa and os.stat(os.path.join(api._ia.pasta, "m.gguf")).st_mtime_ns == antes
+
+
+def test_disco_cheio_guarda_a_ia_ao_lado_do_exe(api, tmp_path, monkeypatch):
+    os.makedirs(tmp_path / "pendrive")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "pendrive" / "CaixaAJ.exe"))
+    livre = {str(tmp_path / "pendrive"): 9 * 10**9}
+    monkeypatch.setattr(M.shutil, "disk_usage", lambda p: type("D", (), {"free": livre.get(str(p), 10**8)}))
+    ia = M.IA(str(tmp_path / "dados"))
+    os.makedirs(ia.pasta)
+    open(os.path.join(ia.pasta, "antiga.gguf"), "w").close()
+    ia.baixar()
+    ia._fio.join()
+    assert ia.pronta() and ia.erro == "" and sorted(os.listdir(tmp_path / "pendrive" / "CaixaAJ-IA")) == ["m.gguf", "p.gguf", "t.gguf"] and os.listdir(ia._casa) == []
+    assert M.IA(str(tmp_path / "outro computador")).pronta()  # o pendrive já leva a IA pronta
+    livre.clear()
+    M.MODELO["arquivos"][0]["nome"] = "nova.gguf"
+    ia.baixar()
+    ia._fio.join()
+    assert "Falta espaço" in ia.erro and not ia.pronta()
 
 
 @pytest.mark.parametrize("t,v", [("1.345,80", 134580), ("R$ 220", 22000), ("3.200", 320000), ("87.50", 8750), ("1,234.56", 123456), ("12 mil", 1200000), ("", 0), ("1.2.3", 0), ("350,-", 35000)])
@@ -199,15 +226,34 @@ def test_datas():
     assert M.dia("31/02/2026", HOJE) == M.dia("05/01/2027", HOJE) == M.dia("ontem", HOJE) == ("", False)
 
 
+def le(texto, certezas=(), titulo="", **k):
+    t, a = M.anotacoes(M._limpo(texto))
+    return M.rascunho(a, [{"tipo": "compra", "quem": "", "descricao": "x", "obra": "", "categoria": "", "forma": "", **k}] * len(a), list(certezas), "f", HOJE, t or titulo)
+
+
 def test_duvidas():
-    def d(certezas=(), **k):
-        return M.rascunho([linha(escrito="05/11 areia Silva 90,00", **{"data": "05/11/2026", "quem": "Silva", "descricao": "areia", "valor": "90,00", **k})], list(certezas), "f", HOJE)[0]["duvidas"]
+    d = lambda texto="05/11/2026 areia Silva 90,00", p=(), **k: le(texto, [{"token": a, "logprob": b} for a, b in p], **{"quem": "Silva", **k})[0]["duvidas"]
     assert d() == []
-    assert d(valor="80,00") == ["valor"] and d(data="06/11/2026") == ["data"] and d(tipo="incerto") == ["tipo"] and d(quem="") == ["quem"]
-    assert d([{"valor": 0.4, "quem": 0.99}]) == ["valor"]
-    t = [("{\"lancamentos\":[{\"escrito\": \"a\", \"data\": \"", -1e-9), ("05", -0.01), ("/11", -2.0), ("\", \"valor\": \"", 0), ("9", 0), ("\"}]}", 0)]
-    c = M._certezas([{"token": a, "logprob": b} for a, b in t])
-    assert len(c) == 1 and c[0]["data"] < 0.2 and c[0]["valor"] == 1
+    assert d("05/11 areia Silva 90,00") == ["data"] and d(tipo="incerto") == ["tipo"] and d(quem="") == d(quem="Souza") == ["quem"] and d(descricao="") == ["desc"]
+    # o leitor hesitou em um algarismo do valor, ou da data
+    assert d(p=[("05/11/2026 areia Silva ", -0.01), ("9", -1), ("0,00", -0.01)]) == ["valor"]
+    assert d(p=[("05", -1), ("/11/2026 areia Silva 90,00", -0.01)]) == ["data"]
+
+
+def test_data_e_valor_saem_do_texto_por_regra():
+    v = lambda t, **k: [(x["data"], x["valor"]) for x in le(t, **k)]
+    assert v("Julho 2026\n05/07 tinta 318,00\n\n16/07 disco\n\n74,90") == [("2026-07-05", 31800), ("2026-07-16", 7490)]
+    # valor ilegível fica em branco, sem puxar o da linha de baixo
+    assert v("Abril 2026\n17/04 areia 8/13\n18/04 cal 486),10\n19/04 frete 20,00") == [("2026-04-17", 0), ("2026-04-18", 0), ("2026-04-19", 2000)]
+    # várias na mesma linha, valor antes, sem centavos, risco no meio do dia e sem data
+    assert v("Abril 2026\n01/04 cal 10,00 areia 20,00\n30,00 pregos 02/04\n03/04 gasolina 150\n1-3/04 fio 7,00\nluva 5,00") == [
+        ("2026-04-01", 1000), ("2026-04-01", 2000), ("2026-04-02", 3000), ("2026-04-03", 15000), ("2026-04-13", 700), ("2026-04-13", 500)]
+    assert [x["duvidas"] for x in le("Abril 2026\n1-3/04 fio Silva 7,00\nluva Silva 5,00", quem="Silva")] == [["data"], ["data"]]
+    # duas partes lado a lado viram uma de cada vez, e o alto da tabela não é título
+    t = "<table><tr><th>Novembro 2026</th><th>Outubro 2026</th></tr><tr><td>12/11 tinta 48,00</td><td>05/10 areia 42,00</td></tr><tr><td>13/11 cal 9,00</td><td>dia 7 frete 35,00</td></tr></table>"
+    assert v(t) == [("2026-11-12", 4800), ("2026-11-13", 900), ("2026-10-05", 4200), ("2026-10-07", 3500)]
+    (x,) = le("# Caixa setembro 2026\n<table><tr><td>Data</td><td>Descrição</td><td>Valor</td></tr><tr><td>04/09</td><td>cal</td><td>9,00</td></tr></table>")
+    assert (x["data"], x["valor"], x["parte"], x["escrito"]) == ("2026-09-04", 900, "", "04/09  cal  9,00")
 
 
 def test_motor_e_aberto_e_refeito(tmp_path, monkeypatch):
@@ -225,29 +271,35 @@ def test_motor_e_aberto_e_refeito(tmp_path, monkeypatch):
 
 
 def test_titulo_da_folha_completa_a_data():
-    lidos = [linha(escrito="Julho 2026", data="", valor=""), linha(escrito="05/07 tinta 318,00", data="05/07", valor="318,00")]
-    (x,) = M.rascunho(lidos, [], "f", HOJE, "julho 2026")
+    (x,) = le("julho 2026\n05/07 tinta 318,00")
     assert x["data"] == "2026-07-05" and "data" not in x["duvidas"]
-    (x,) = M.rascunho(lidos[1:], [], "f", HOJE, "julho 2020")
+    (x,) = le("julho 2020\n05/07 tinta 318,00")
     assert x["data"] == "2020-07-05" and "data" in x["duvidas"]
+    (x,) = le("07/2026\n05/07 tinta 318,00")
+    assert x["data"] == "2026-07-05" and "data" not in x["duvidas"]
 
 
 def test_folha_desarrumada_usa_o_titulo_de_cada_parte():
     assert M.dia("dia 3", HOJE, "Obra Sol, setembro 2026 ") == ("2026-09-03", True)
     assert M.dia("3 de out", HOJE, "setembro 2026") == ("2026-10-03", True)
     assert M.dia("31 set", HOJE, "2026") == ("", False) and M.dia("7", HOJE, "Obra Sol") == ("", False)
-    x, y = M.rascunho([linha(secao="Outubro 2026", escrito="Outubro 2026"), linha(secao="Outubro 2026", escrito="5/10 areia 90,00", data="5/10", valor="90,00"),
-                       linha(secao="Setembro 2026", escrito="12 cal 30,00", data="12", valor="30,00")], [], "f", HOJE, "Caixa")
+    x, y = le("Caixa\nOutubro 2026\n5/10 areia 90,00\nSetembro 2026\ndia 12 cal 30,00")
     assert (x["data"], y["data"]) == ("2026-10-05", "2026-09-12") and "data" not in x["duvidas"] + y["duvidas"]
-    assert em_ordem([x, y]) == [y, x] and y["escrito"] == "Setembro 2026: 12 cal 30,00"
+    assert em_ordem([x, y]) == [y, x] and y["escrito"] == "Setembro 2026: dia 12 cal 30,00"
+    x, y = le("Dezembro 2026\nRecebido   dia 10 Escola Sol 85,00  dia 20 Casa Lua 53,00")
+    assert (x["tipo"], x["data"], y["tipo"], y["data"], y["valor"]) == ("entrada", "2026-12-10", "entrada", "2026-12-20", 5300)
+    x, y = le("Dezembro 2026\nRecebido\ndia 10 Escola Sol 85,00\nOlra Casa Lua\ndia 4 telhas 21,40")
+    assert (x["tipo"], x["data"], y["tipo"], y["parte"], y["obra"]) == ("entrada", "2026-12-10", "compra", "Obra Casa Lua", "Casa Lua")
 
 
-def test_data_no_alto_da_parte_e_valor_cortado_na_borda():
-    a, b, c = M.rascunho([linha(secao="DATA 18-11-26", escrito="DEPOSITO SOL DUAS LATAS VALOR R$ 48,00", quem="Depósito Sol", descricao="latas", valor="R$ 48,00"),
-                          linha(secao="DATA 19-11-26", escrito="JOSE R$ 1.00", data="19/11/2026", quem="José", descricao="diária", valor="1.00"),
-                          linha(secao="DATA 19-11-26", escrito="ANA 2.650", data="19/11/2026", quem="Ana", descricao="grade", valor="2.650")], [], "f", HOJE)
-    assert (a["data"], a["valor"], a["duvidas"]) == ("2026-11-18", 4800, [])
-    assert b["duvidas"] == ["valor"] and (c["valor"], c["duvidas"]) == (265000, [])
+def test_caderno_com_a_data_no_alto_e_saldos():
+    t = "CAIXA DA EMPRESA\nDATA 18-11-26\nDEPOSITO SOL DUAS\nLATAS VALOR R$ 48,00\nJOSE DIARIA R$ 1.00\n---\nDATA 19-11-26\nANA GRADE 2.650\nRECEBI BETO R$ 75\nVALOR NO CAIXA NA DATA 18-11-26\nR$ 3.214,80\nCAIXA NESTA DATA\n19-11-2026\nVALOR R$ 694,30"
+    a, b, c, d, e, f = le(t)
+    assert (a["data"], a["valor"], a["escrito"]) == ("2026-11-18", 4800, "DATA 18-11-26: DEPOSITO SOL DUAS LATAS VALOR R$ 48,00") and "valor" not in a["duvidas"]
+    assert "valor" in b["duvidas"] and (c["data"], c["valor"]) == ("2026-11-19", 265000) and "valor" not in c["duvidas"]
+    assert (d["tipo"], d["valor"]) == ("entrada", 7500) and (e["data"], f["data"]) == ("2026-11-18", "2026-11-19")
+    itens, saldos, _ = M.separa_saldos([a, b, c, d, e, f], [], 0)
+    assert len(itens) == 4 and [x["valor"] for x in saldos] == [321480, 69430]
 
 
 def test_saldo_repetido_como_compra_sai_do_rascunho():
