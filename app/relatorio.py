@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 from datetime import date, datetime, timedelta, timezone
+from itertools import groupby
 from xml.sax.saxutils import escape
 
 from .documentos import formatar
@@ -86,7 +87,7 @@ def em_csv(anterior, linhas, final):
     return s.getvalue().encode("utf-8-sig")
 
 
-def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=(), final_do_mes=()):
+def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=(), final_do_mes=(), rascunho=False):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
@@ -100,24 +101,35 @@ def em_pdf(anterior, linhas, final, ano, mes, empresa, cnpj, assinaturas=(), fin
     p = lambda s, e=t: Paragraph(escape(s), e)
     vazio = [""] * 6
     corpo = [[p(c, nd if i > 6 else n) for i, c in enumerate(COLUNAS)], ["", "", p("Saldo anterior", n), *vazio, p(reais(anterior), nd)]]
-    corpo += [[p(c, d if i > 6 else t) for i, c in enumerate(l)] for l in linhas]
+    # cada lançamento em sua linha e, embaixo, a soma do dia
+    somas, soma = [], lambda ls, i: sum(int(l[i].replace(".", "").replace(",", "")) for l in ls if l[i])
+    total = lambda nome, ls, saldo: ["", "", p(nome, n), *vazio[:4], *(p(reais(soma(ls, i)) if any(l[i] for l in ls) else "", nd) for i in (7, 8)), p(saldo, nd)]
+    for dia, do_dia in groupby(linhas, key=lambda l: l[0]):
+        do_dia = list(do_dia)
+        corpo += [[p(c, d if i > 6 else t) for i, c in enumerate(l)] for l in do_dia]
+        somas.append(len(corpo))
+        corpo.append(total(f"Total do dia {dia}", do_dia, do_dia[-1][9]))
+    if linhas:
+        corpo.append(total("Total do mês", linhas, ""))
     corpo.append(["", "", p("Saldo final", n), *vazio, p(reais(final), nd)])
     tab = Table(corpo, repeatRows=1, colWidths=[x * mm for x in (18, 22, 77, 30, 22, 22, 22, 21, 21, 22)])
     tab.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.grey),
-                             ("LINEBELOW", (0, 0), (-1, 0), 1, colors.HexColor("#CC2218")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2)]))
+                             ("LINEBELOW", (0, 0), (-1, 0), 1, colors.HexColor("#CC2218")), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+                             *(("BACKGROUND", (0, i), (-1, i), colors.HexColor("#EEEEEE")) for i in somas), *(("NOSPLIT", (0, i - 1), (-1, i)) for i in somas)]))
     s = io.BytesIO()
     titulo = f"Livro-caixa {mes:02d}/{ano}"
+    emitido = ("Rascunho gerado" if rascunho else "Relatório emitido") + datetime.now(BRASILIA).strftime(" em %d/%m/%Y às %H:%M:%S (horário de Brasília)")
 
     def rodape(c, doc):
         c.setFont("Helvetica", 7)
         c.drawString(10 * mm, 7 * mm, "Valores em reais. Controle gerencial gerado pelo Caixa AJ. Não substitui a escrituração feita pelo contador.")
-        c.drawRightString(287 * mm, 7 * mm, f"Folha {doc.page}")
+        c.drawRightString(287 * mm, 7 * mm, f"{emitido}. Folha {doc.page}")
     SimpleDocTemplate(s, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm, topMargin=12 * mm, bottomMargin=14 * mm, title=titulo).build([
         Paragraph(escape(empresa), ParagraphStyle("e", fontName="Helvetica-Bold", fontSize=14, leading=18)),
         p(f"CNPJ {formatar(cnpj)}" if cnpj else "CNPJ não informado"),
-        Paragraph(titulo, ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11, leading=18)), tab, Spacer(1, 6 * mm),
-        *([p("Prestação de contas entre os sócios (assinatura eletrônica do Caixa AJ)", n), *map(p, assinaturas)] if assinaturas else []), *map(p, final_do_mes), Spacer(1, 16 * mm),
-        Table([["_" * 45, "_" * 45, "_" * 45], ["Sócio", "Sócio", "Contador e CRC"]], style=[("ALIGN", (0, 0), (-1, -1), "CENTER"), ("FONTSIZE", (0, 0), (-1, -1), 8)]),
+        Paragraph(titulo, ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11, leading=18)), p(emitido + ".", n), Spacer(1, 2 * mm), tab, Spacer(1, 6 * mm),
+        *([p("Prestação de contas entre os sócios (assinatura eletrônica do Caixa AJ)", n), *map(p, assinaturas)] if assinaturas else []), *map(p, final_do_mes), Spacer(1, 10 * mm),
+        Table([["_" * 45, "_" * 45, "_" * 45], ["Sócio", "Sócio", "Contador e CRC"]], style=[("ALIGN", (0, 0), (-1, -1), "CENTER"), ("FONTSIZE", (0, 0), (-1, -1), 8), ("NOSPLIT", (0, 0), (-1, -1))]),
     ], onFirstPage=rodape, onLaterPages=rodape)
     return s.getvalue()
 

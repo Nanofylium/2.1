@@ -37,10 +37,16 @@ def alertas(lancamentos, banco=None):
         if total >= LIMITE_DME:
             avisa("Verificar declaração DME", x, "Este cliente pagou R$ 30 mil ou mais em dinheiro no mês. Fale com o contador: a declaração vence no último dia útil do mês seguinte.")
 
-    anteriores = []
+    anteriores, tarifas = [], []
     for x in compras:
         if x["atual"] == 0:
             avisa("Compra anulada", x, "Confira o motivo da correção no histórico.")
+            continue
+        if x.get("tarifa"):  # não tem nota, e o banco cobra valores iguais: só importa não contar duas vezes
+            igual = next((a for a in tarifas if a["tarifa"] == x["tarifa"]), None)
+            if igual:
+                avisa("Mesma taxa lançada duas vezes", x, f"É a mesma taxa do lançamento {igual['num']}. Anule um dos dois.")
+            tarifas.append(x)
             continue
         dia = date.fromisoformat(x["data"])
         chave = (x["lido"] or {}).get("chave", "")

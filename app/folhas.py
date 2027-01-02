@@ -51,14 +51,16 @@ def _duvida(x, campo):
 def _pares(velhos, novos):
     """Linhas de duas folhas que parecem a mesma: (velha, nova, campo diferente ou "")."""
     saida, livres = [], list(velhos)
-    for exato in (True, False):
+    for passo in ("igual", "sem data", "difere"):
         for n in novos:
             if any(p[1] is n for p in saida):
                 continue
             for v in livres:
                 dia, valor = v["data"] == n["data"], v["valor"] == n["valor"]
-                if v["tipo"] == n["tipo"] and (dia and valor and _parecido(v, n) > 0.5 if exato else dia != valor and _parecido(v, n) > 0.75):
-                    saida.append((v, n, "" if exato else "data" if valor else "valor"))
+                if passo == "sem data":  # uma das fotos não deixou ler a data
+                    dia = not dia and not (v["data"] and n["data"])
+                if v["tipo"] == n["tipo"] and (dia != valor and _parecido(v, n) > 0.75 if passo == "difere" else dia and valor and _parecido(v, n) > 0.5):
+                    saida.append((v, n, ("data" if valor else "valor") if passo == "difere" else ""))
                     livres.remove(v)
                     break
     return saida
@@ -98,7 +100,7 @@ def _casar_notas(r):
     for n in [x for x in r["itens"] if x.get("so_nota")]:
         perto = []
         for x in r["itens"]:
-            if x["tipo"] == "compra" and not x.get("nota") and x["valor"] and x["valor"] == n["valor"]:
+            if x["tipo"] == "compra" and not x.get("nota") and not x.get("tarifa") and x["valor"] and x["valor"] == n["valor"]:
                 longe = abs((date.fromisoformat(x["data"]) - date.fromisoformat(n["data"])).days) if x["data"] and n["data"] else 3
                 if longe <= 7:
                     perto.append((longe, x))
@@ -114,7 +116,7 @@ def _casar_notas(r):
 def acrescentar(r, foto, lido):
     """Põe no rascunho o que a IA leu em uma foto. As correções que o sócio já fez ficam como estão."""
     f, novos = folha(r, foto), lido["itens"]
-    f.update(estado="lida", aviso="", titulo=lido["titulo"], total=lido["total"])
+    f.update(estado="lida", aviso="", titulo=lido["titulo"], total=lido["total"], saldos=lido.get("saldos") or [])
     if not novos:
         f.update(estado="ruim", aviso="Não encontrei lançamentos nesta foto." + (" Ela está escura." if lido.get("escura") else "")
                  + " Se ela estiver deitada, clique em Girar. Se estiver cortada ou tremida, tire outra.")
@@ -125,6 +127,9 @@ def acrescentar(r, foto, lido):
         f.update(estado="repetida", de=mesma["foto"], guardadas=[p[1] for p in pares],
                  aviso=f"Parece a mesma folha da {numero(r, mesma['foto'])}. Contei cada linha uma vez só.")
         for v, n, campo in pares:
+            if n["data"] and not v["data"]:
+                v["data"] = n["data"]
+                _duvida(v, "data")
             if campo:  # as duas fotos não dizem o mesmo: quem escolhe é o sócio
                 v["outra"] = {"campo": campo, "valor": n[campo], "foto": foto}
                 _duvida(v, campo)
@@ -172,7 +177,7 @@ def tirar(r, foto):
         if x.get("outra", {}).get("foto") == foto:
             x = {k: v for k, v in x.items() if k != "outra"}
         saida.append(x)
-    r["itens"] = saida
+    r["itens"] = saida if r["folhas"] else [x for x in saida if not x.get("tarifa")]
     for f in r["folhas"]:
         if f.get("de") == foto:  # a cópia passa a valer no lugar da que saiu
             r["itens"] = em_ordem(r["itens"] + f.pop("guardadas"))
@@ -190,11 +195,71 @@ def repetidos(r, lancamentos):
     for x in r["itens"]:
         k = (x["tipo"], x["data"], x["valor"])
         x["repetido"] = ""
+        if x.get("tarifa"):  # o código dela já impede contar duas vezes
+            continue
         if x["valor"] and x["data"]:
             if not x.get("distinto"):
                 x["repetido"] = vistos.get(k, "")
             vistos.setdefault(k, f"Mesmo dia e valor de outra linha ({x['quem'] or x['escrito']}), da {numero(r, x['foto'])}.")
     return r["itens"]
+
+
+def periodo(r):
+    """Primeiro e último dia da folha, contando os saldos escritos nela."""
+    dias = [x["data"] for x in r["itens"] if x["data"] and not x.get("tarifa")] + [s["data"] for f in r["folhas"] if f["estado"] == "lida" for s in f.get("saldos", []) if s["data"]]
+    return (min(dias), max(dias)) if dias else ("", "")
+
+
+def por_tarifas(r, taxas, usadas, fechados, de_novo=True):
+    """Põe no rascunho as taxas do extrato que são do período da folha. Devolve quantas entraram, a soma e por que as outras ficaram de fora."""
+    de, ate = periodo(r)
+    tem, conta = {x.get("tarifa") for x in r["itens"]}, {"postas": 0, "soma": 0, "outras": 0, "usadas": 0}
+    vistas = r.setdefault("taxas", [])
+    for t in taxas:
+        # mês que os sócios já assinaram não muda: a taxa fica no dia da cobrança
+        dia = t["cobrada"] if t["dia"][:7] in fechados else t["dia"]
+        if not de or not de <= dia <= ate:
+            conta["outras"] += 1
+        elif t["codigo"] in usadas:
+            conta["usadas"] += 1
+        elif t["codigo"] not in tem and (de_novo or t["codigo"] not in vistas):
+            tem.add(t["codigo"])
+            vistas.append(t["codigo"])
+            conta["postas"] += 1
+            conta["soma"] += t["valor"]
+            r["itens"].append({"foto": "", "escrito": f"{t['texto']}, R$ {reais(t['valor'])}, cobrada em {_dia(t['cobrada'])}", "tipo": "compra", "data": dia, "duvidas": [] if t["certo"] else ["data"], **da_tarifa(t)})
+    r["itens"] = em_ordem(r["itens"])
+    return conta
+
+
+def da_tarifa(t):
+    nome = re.sub(r"\s*\d\d/\d\d/\d{4}", "", t["texto"]).strip()[:120]
+    return {"valor": t["valor"], "quem": t["banco"], "desc": f"{nome}, cobrada em {_dia(t['cobrada'])}", "obra": "Taxas do banco", "categoria": "Tarifa bancária",
+            "forma": "Débito em conta", "tarifa": t["codigo"]}
+
+
+def saldo_inicial(r, lancamentos):
+    """O saldo mais antigo do papel, para oferecer como ponto de partida quando o caixa ainda não tem nada antes dele."""
+    s = min((s for f in r["folhas"] if f["estado"] == "lida" for s in f.get("saldos", []) if s["data"]), key=lambda s: s["data"], default=None)
+    antes = s and any(x["tipo"] == "entrada" and x["data"] <= s["data"] for x in [*lancamentos, *r["itens"]])
+    return s if s and not antes else None
+
+
+def saldos(r):
+    """Confere os saldos escritos no papel: o primeiro, mais o que entrou, menos o que saiu, tem de dar o último."""
+    s = sorted((s for f in r["folhas"] if f["estado"] == "lida" for s in f.get("saldos", []) if s["data"]), key=lambda s: s["data"])
+    if len(s) < 2 or s[0]["data"] == s[-1]["data"]:
+        return ""
+    de, ate = s[0], s[-1]
+    conta = lambda comeco: sum(x["valor"] * (1 if x["tipo"] == "entrada" else -1) for x in r["itens"] if x["data"] and comeco(x["data"]) and x["data"] <= ate["data"] and not x.get("inicial"))
+    # o papel não diz se o primeiro saldo é de antes ou de depois das compras daquele dia: valem os dois
+    com, sem = (de["valor"] + conta(f) for f in (lambda d: d >= de["data"], lambda d: d > de["data"]))
+    if ate["valor"] in (com, sem):
+        return ""
+    perto = min(com, sem, key=lambda v: abs(v - ate["valor"]))
+    falta = ate["valor"] - perto
+    return (f"O papel diz R$ {reais(de['valor'])} no caixa em {_dia(de['data'])} e R$ {reais(ate['valor'])} em {_dia(ate['data'])}. Pelas linhas, sobrariam R$ {reais(perto)}: "
+            f"{'faltam' if falta < 0 else 'sobram'} R$ {reais(abs(falta))} no papel. Pode haver um valor lido errado ou {'uma compra' if falta < 0 else 'uma entrada'} que não foi anotada.")
 
 
 def totais(r):

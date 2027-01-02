@@ -1,15 +1,9 @@
 name: Sonda
-on: {push: {}}
+on: {push: {branches: [sonda-correio]}}
 permissions: {contents: read, actions: read}
 jobs:
-  mede:
-    strategy:
-      fail-fast: false
-      matrix: {parte: [a, b, c]}
+  lista:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: t, path: t, run-id: "${{ matrix.parte == 'c' && '53179618554' || '53178369689' }}", github-token: "${{ github.token }}"}
-      - run: pip install -q pillow cryptography && python3 -u mede2.py unsloth/Qwen3.5-4B-GGUF Qwen3.5-4B-Q4_K_M.gguf mmproj-F16.gguf ${{ matrix.parte }}
+      - run: python3 lista.py

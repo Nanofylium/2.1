@@ -77,6 +77,8 @@ async function abrir() {
   document.body.dataset.pronto = 'caixa';
   location.hash = 'caixa';
   await pinta();
+  if (voltar && voltar === (await api('inicio')).eu) location.hash = 'auto';
+  voltar = '';
   await enviar(true);
   carimbar();
 }
@@ -107,20 +109,24 @@ async function sair() {
   vistos = null;
   limpaGraficos();
   CONTAS = null;
-  $('t-res').innerHTML = $('z-lista').innerHTML = '';
-  ['fe', 'fc', 'fd', 'fj', 'fn', 'fk', 'ft', 'fp', 'fz'].forEach(f => $(f).reset());
+  $('t-res').innerHTML = $('z-lista').innerHTML = $('o-linhas').innerHTML = $('o-meses').innerHTML = '';
+  $('o-img').removeAttribute('src');
+  clearTimeout(olhando);
+  RAS = null;
+  rodava = '';
+  ['fe', 'fc', 'fd', 'fj', 'fn', 'fk', 'ft', 'fp', 'fz', 'fo'].forEach(f => $(f).reset());
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   limpaNota();
   await porta();
 }
 $('b-sair').addEventListener('click', () => agir(sair));
 // Sai sozinho depois de 10 minutos parado
-let parado = Date.now();
+let parado = Date.now(), voltar = '';  // quem deixou o Auto lendo volta direto para ele
 ['pointerdown', 'keydown'].forEach(n => addEventListener(n, () => { parado = Date.now(); }));
-setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(sair); }, 15000);
+setInterval(() => { if (P && !ocupado && Date.now() - parado > 6e5) agir(async () => { voltar = location.hash === '#auto' ? (await api('inicio')).eu : ''; await sair(); }); }, 15000);
 
 /* ---------- telas ---------- */
-const VISTAS = ['caixa', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'relatorios', 'socios'];
+const VISTAS = ['caixa', 'auto', 'painel', 'entrada', 'compra', 'historico', 'banco', 'livro', 'relatorios', 'socios'];
 function rota() {
   const h = VISTAS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'caixa';
   VISTAS.forEach(v => { $('v-' + v).hidden = v !== h; });
@@ -133,7 +139,7 @@ function rota() {
   if (!$('z-mes').value) $('z-mes').value = mesPassado();
   for (const i of ['e-data', 'c-data']) if (!$(i).value) $(i).value = hoje();
   scrollTo(0, 0);
-  if (P) (h === 'painel' ? graficos() : h === 'livro' ? contas() : h === 'relatorios' ? relatorios() : Promise.resolve()).catch(e => toast(e.message));
+  if (P) (h === 'painel' ? graficos() : h === 'livro' ? contas() : h === 'auto' ? auto() : h === 'relatorios' ? relatorios() : Promise.resolve()).catch(e => toast(e.message));
 }
 addEventListener('hashchange', rota);
 
@@ -147,7 +153,7 @@ function linha(x, completa) {
     const desc = c ? 'Motivo: ' + x.motivo : [x.categoria, x.desc, x.doc && 'nota ' + x.doc, x.cnpj && 'CPF/CNPJ ' + x.cnpj].filter(Boolean).join(', ');
     h += `<small style="text-align:right">nº ${x.num}</small>${desc ? `<small class="full">${esc(desc)}</small>` : ''}` +
       `<span class="code">Registrado em ${quando(x.em)}, selo ${x.hash.slice(0, 12)}</span>` +
-      (c ? '' : `<span class="acoes">${x.nota ? `<button data-f="${x.nota}">Ver nota</button>` : ''}<button data-c="${x.hash}" aria-label="Corrigir lançamento ${x.num}">Corrigir</button></span>`);
+      (c ? '' : `<span class="acoes">${x.nota ? `<button data-f="${x.nota}">Ver nota</button>` : ''}${x.manuscrito ? `<button data-f="${x.manuscrito}">Ver manuscrito</button>` : ''}<button data-c="${x.hash}" aria-label="Corrigir lançamento ${x.num}">Corrigir</button></span>`);
   }
   return h + '</div>';
 }
@@ -325,15 +331,238 @@ $('fd').addEventListener('submit', e => {
 });
 $('b-ver').addEventListener('click', () => agir(async () => { await pinta(); toast('Verificação concluída.'); }));
 
+/* ---------- auto: do manuscrito ao relatório ---------- */
+let parou = false, RAS = null, olhando = 0, rodava = '', salvando = 0, fotoAtual = '';
+const GB = b => (b / 1e9).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' GB';
+const FORMAS = ['Não informada', 'Pix', 'Débito em conta', 'Transferência', 'Boleto', 'Dinheiro', 'Cheque', 'Cartão de débito', 'Cartão de crédito'];
+async function auto() {
+  clearTimeout(olhando);
+  const e = await api('auto_estado');
+  if (!P) return;
+  if (rodava && !e.etapa) {
+    $('o-err').textContent = e.erro;
+    if (!e.erro) toast(rodava === 'lendo' ? 'Manuscrito lido. Confira o rascunho.' : 'A IA está pronta. Escolha a foto.');
+    if (rodava === 'lendo') RAS = null;
+  }
+  rodava = e.etapa;
+  const r = e.etapa ? null : RAS || await api('auto_rascunho'), fila = r?.folhas.some(f => f.estado === 'fila');
+  if (fila && e.pronta && !e.erro && !parou) { await api('auto_continuar'); RAS = null; return auto(); }
+  $('o-baixa').hidden = e.pronta || !!e.etapa || (!!r && !fila);
+  $('o-pede').hidden = !e.pronta || !!e.etapa || !!r;
+  $('o-anda').hidden = !e.etapa;
+  $('fo').hidden = !r;
+  $('o-tam').textContent = GB(e.total);
+  $('o-baixar').textContent = e.feito && !e.pronta ? 'Continuar o download' : 'Baixar a IA';
+  if (e.etapa) {
+    const baixa = e.etapa === 'baixando';
+    $('o-que').textContent = baixa ? 'Baixando a IA' : 'Lendo o manuscrito';
+    $('o-barra').className = baixa ? '' : 'vai';
+    $('o-barra').style.width = baixa ? e.feito / e.total * 100 + '%' : '';
+    $('o-det').textContent = baixa ? `${GB(e.feito)} de ${GB(e.total)}` : `${e.foto[1] > 1 ? `Foto ${e.foto[0] || 1} de ${e.foto[1]}. ` : ''}${faltam(e)} Cada foto lida já fica guardada. Se o programa for fechado, a leitura continua de onde parou. Depois de 10 minutos parado o programa pede a senha, mas a leitura não para.`;
+    olhando = setTimeout(() => { if (P) auto().catch(x => toast(x.message)); }, 1500);
+  } else if (r && !RAS) {
+    RAS = r;
+    $('o-obra').value = r.obra || (P.lancamentos.filter(x => x.obra).at(-1)?.obra ?? '');
+    fotoAtual = '';
+    await mostraFoto((r.itens[0] || r.folhas.find(f => !f.foto.startsWith('ruim-')) || {}).foto);
+    pintaLinhas();
+    await guardaRascunho();
+  }
+}
+// Pelo tempo das fotos já lidas; na primeira ainda não dá para saber
+function faltam(e) {
+  const [n, de] = e.foto, feitas = n - 1;
+  if (feitas < 1) return 'Leva alguns minutos por foto, conforme o computador.';
+  const min = Math.max(1, Math.round(e.segundos / n * (de - feitas) / 60));
+  return `Faltam cerca de ${min} ${min === 1 ? 'minuto' : 'minutos'}.`;
+}
+const qualFoto = h => { const n = RAS.folhas.findIndex(f => f.foto === h) + 1; return n ? 'Foto ' + n : ''; };
+async function mostraFoto(h) {
+  if (!h || h === fotoAtual || h.startsWith('ruim-')) return;
+  fotoAtual = h;
+  $('o-qual').textContent = qualFoto(h) + '.';
+  const d = await api('auto_foto', h);
+  if (fotoAtual === h) $('o-img').src = d;
+}
+const opcoes = (l, v) => l.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('');
+const ESTADOS = {fila: 'na fila para ler', nota: 'nota fiscal', repetida: 'folha repetida', usada: 'já está no caixa', ruim: 'não foi lida'};
+function pintaFolhas() {
+  $('o-folhas').innerHTML = RAS.folhas.map((f, i) => {
+    const n = RAS.itens.filter(x => x.foto === f.foto || x.foto2 === f.foto).length, b = (a, nome) => `<button type="button" data-h="${f.foto}" data-o="${a}">${nome}</button>`;
+    const estado = f.estado === 'lida' ? `${n} ${n === 1 ? 'linha' : 'linhas'}` : ESTADOS[f.estado], aviso = f.aviso || RAS.totais[f.foto];
+    return `<div class="row"><b>Foto ${i + 1}${f.nome ? ', ' + esc(f.nome) : ''}</b><span>${estado}</span>${aviso ? `<p class="rep">${esc(aviso)}</p>` : ''}<span class="acoes">` +
+      (f.foto.startsWith('ruim-') ? '' : b('ver', 'Ver')) + (f.estado === 'repetida' ? b('separar', 'São folhas diferentes') : '') +
+      (['ruim', 'usada'].includes(f.estado) && !f.foto.startsWith('ruim-') ? b('girar', 'Girar') + b('reler', 'Ler de novo') : '') + b('tirar', 'Tirar foto') + '</span></div>';
+  }).join('');
+  const s = RAS.inicial;
+  $('o-saldos').innerHTML = (RAS.saldos ? `<p class="rep" style="margin-top:14px">${esc(RAS.saldos)}</p>` : '') + (s ? `<div class="row"><p>O papel diz que havia ${R(s.valor)} no caixa em ${D(s.data)}, e o programa ainda não tem nenhuma entrada até esse dia.</p><span class="acoes"><button type="button" id="o-inicial">Lançar como saldo inicial</button></span></div>` : '');
+  $('o-segue').hidden = !RAS.folhas.some(f => f.estado === 'fila');
+}
+function pintaLinhas() {
+  pintaFolhas();
+  const cats = [...$('c-categoria').options].map(o => o.value), vista = x => x.foto2 ? `${qualFoto(x.foto2)} e ${qualFoto(x.foto).toLowerCase()}` : qualFoto(x.foto);
+  const mostra = o => o.campo === 'valor' ? R(o.valor) : o.valor ? D(o.valor) : 'sem data';
+  let semData = false;
+  $('o-linhas').innerHTML = RAS.itens.map((x, i) => {
+    const c = (k, nome, campo, cl = '') => `<label class="${cl}${(x.duvidas || []).includes(k) ? ' duv' : ''}">${nome}${campo}</label>`;
+    const t = (k, v, mais = '') => `<input data-k="${k}" value="${esc(v)}" maxlength="200" ${mais}>`;
+    const titulo = !x.data && !semData ? '<h3 class="sd">Sem data: informe o dia de cada uma</h3>' : '';
+    semData ||= !x.data;
+    return titulo + `<div class="lin" data-i="${i}">${x.escrito ? `<p class="lido t"><b>Linha ${i + 1}, ${x.tarifa ? 'taxa do banco' : vista(x).toLowerCase()}.</b> ${x.so_nota ? 'Nota fiscal' : (x.tarifa ? 'Lido no extrato: ' : 'Lido no papel: ') + esc(x.escrito)}${x.nota && !x.so_nota ? `. Ligada à nota fiscal da ${qualFoto(x.nota).toLowerCase()}, contada uma vez só` : ''}</p>` : ''}` +
+      (x.repetido ? `<div class="rep t"><p>${esc(x.repetido)} É o mesmo ou são dois?</p><span class="acoes"><button type="button" data-a="tira">É o mesmo, contar uma vez</button><button type="button" data-a="dois">São dois, manter</button></span></div>` : '') +
+      (x.outra ? `<div class="rep t"><p>Na ${qualFoto(x.outra.foto).toLowerCase()} está ${mostra(x.outra)}. Qual está certo?</p><span class="acoes"><button type="button" data-a="outra">Usar ${mostra(x.outra)}</button></span></div>` : '') +
+      c('tipo', 'Tipo', `<select data-k="tipo"><option value="entrada"${x.tipo === 'entrada' ? ' selected' : ''}>Entrada</option><option value="compra"${x.tipo === 'compra' ? ' selected' : ''}>Compra</option></select>`) +
+      c('data', 'Data', `<input type="date" data-k="data" value="${esc(x.data)}">`) + c('valor', 'Valor (R$)', t('valor', x.texto ?? (x.valor ? emTexto(x.valor) : ''), 'inputmode="decimal"')) +
+      c('quem', x.tipo === 'entrada' ? 'Quem pagou' : 'Fornecedor', t('quem', x.quem), 'm') + (x.tipo === 'entrada' ? '' : c('desc', 'O que foi comprado', t('desc', x.desc), 'm')) +
+      c('obra', 'Obra', t('obra', x.obra, `list="obras" placeholder="${esc($('o-obra').value)}"`), x.tipo === 'entrada' ? 'm' : '') + c('forma', 'Forma', `<select data-k="forma">${opcoes(FORMAS, x.forma)}</select>`) +
+      (x.tipo === 'entrada' ? '' : c('categoria', 'Tipo de gasto', `<select data-k="categoria">${opcoes(cats, x.categoria)}</select>`)) +
+      `<span class="acoes t">${(x.duvidas || []).length ? '<button type="button" data-a="certo">Conferi, está certo</button>' : ''}<button type="button" data-a="tira" aria-label="Tirar a linha ${i + 1}">Tirar</button></span></div>`;
+  }).join('');
+  contaDuvidas();
+}
+function contaDuvidas() {
+  const n = RAS.itens.filter(x => (x.duvidas || []).length).length;
+  const q = RAS.itens.filter(x => x.repetido).length;
+  $('o-falta').textContent = !RAS.itens.length ? 'Ainda não há linhas. Veja o aviso de cada foto.' : `${RAS.itens.length} ${RAS.itens.length === 1 ? 'linha' : 'linhas'}, em ordem de data. ` + (n ? `A IA ficou em dúvida em ${n}: os campos em amarelo. Compare todas as linhas com a foto, porque ela também pode errar sem avisar.` : 'Compare cada linha com a foto antes de confirmar.') + (q ? ` Há ${q} ${q === 1 ? 'pergunta' : 'perguntas'} sobre linha repetida.` : '');
+}
+// A obra geral vale para as linhas que não têm uma própria
+const paraGravar = () => RAS.itens.map(({texto, repetido, ...x}) => ({...x, obra: x.obra || $('o-obra').value.trim()}));
+async function guardaRascunho() {
+  const vez = ++salvando, r = await api('auto_salvar', RAS.itens.map(({repetido, ...x}) => x), $('o-obra').value.trim());
+  if (vez !== salvando || !RAS) return;
+  Object.assign(RAS, {totais: r.totais, saldos: r.saldos, inicial: r.inicial});
+  $('o-err2').textContent = '';
+  if (RAS.itens.some((x, i) => x.repetido !== r.repetidos[i])) { RAS.itens.forEach((x, i) => { x.repetido = r.repetidos[i]; }); pintaLinhas(); } else pintaFolhas();
+  $('o-fora').textContent = r.fora ? `${r.fora} ${r.fora === 1 ? 'linha ainda não entrou' : 'linhas ainda não entraram'} na conta: falta a data ou o valor.` : 'Já conta o que estava no caixa. Muda enquanto você corrige.';
+  $('o-meses').innerHTML = r.meses.map(m => `<div class="rel"><b>${nomeMes(m.mes)}</b><p>${m.novos} ${m.novos === 1 ? 'lançamento novo' : 'lançamentos novos'}. Saldo anterior ${R(m.anterior)}, entrou ${R(m.entrou)}, saiu ${R(m.saiu)}, <b>saldo final ${R(m.final)}</b>.${m.encerrado ? '' : ' O mês ainda não terminou, então o relatório não será enviado agora.'}</p><div class="act" style="margin:0"><button type="button" data-m="${m.mes}">Salvar rascunho em PDF</button></div></div>`).join('');
+}
+const daLinha = e => { const l = e.target.closest('.lin'); return l ? RAS?.itens[l.dataset.i] : null; };
+$('o-linhas').addEventListener('input', e => {
+  const x = daLinha(e), k = e.target.dataset.k;
+  if (!x || !k) return;
+  if (x.outra?.campo === k) { delete x.outra; e.target.closest('.lin').querySelector('[data-a=outra]')?.closest('.rep').remove(); }
+  if (k === 'valor') { const v = cent(e.target.value); x.valor = v > 0 ? v : 0; x.texto = e.target.value; }
+  else x[k] = e.target.value;
+  x.duvidas = (x.duvidas || []).filter(d => d !== k);
+  e.target.closest('label').classList.remove('duv');
+  contaDuvidas();
+});
+$('o-linhas').addEventListener('change', e => {
+  const x = daLinha(e), k = e.target.dataset.k;
+  if (!x) return;
+  if (k === 'valor' && x.valor) delete x.texto;
+  if (k === 'data') RAS.itens = RAS.itens.map((y, i) => [y, i]).sort(([a, i], [b, j]) => (a.data || '9999').localeCompare(b.data || '9999') || i - j).map(y => y[0]);
+  if (['data', 'tipo', 'valor'].includes(k)) {
+    pintaLinhas();
+    if (k !== 'valor') $('o-linhas').querySelector(`[data-i="${RAS.itens.indexOf(x)}"] [data-k="${k}"]`)?.focus();
+  }
+  guardaRascunho().catch(y => toast(y.message));
+});
+$('o-linhas').addEventListener('focusin', e => { const x = daLinha(e); if (x) mostraFoto(x.foto).catch(y => toast(y.message)); });
+$('o-linhas').addEventListener('click', e => {
+  const x = daLinha(e), a = e.target.dataset.a;
+  if (!x || !a) return;
+  if (a === 'tira') RAS.itens.splice(RAS.itens.indexOf(x), 1);
+  else if (a === 'dois') x.distinto = true;
+  else if (a === 'outra') {
+    x[x.outra.campo] = x.outra.valor;
+    delete x.texto;
+    x.duvidas = x.duvidas.filter(d => d !== x.outra.campo);
+    delete x.outra;
+  } else { x.duvidas = []; delete x.outra; }
+  pintaLinhas();
+  guardaRascunho().catch(y => toast(y.message));
+});
+$('o-obra').addEventListener('change', () => { if (RAS) { pintaLinhas(); guardaRascunho().catch(y => toast(y.message)); } });
+$('o-mais').addEventListener('click', () => {
+  RAS.itens.push({foto: fotoAtual, escrito: '', tipo: 'compra', data: '', valor: 0, quem: '', desc: '', obra: '', categoria: 'Material', forma: FORMAS[0], duvidas: []});
+  pintaLinhas();
+  $('o-linhas').lastElementChild.querySelector('input').focus();
+});
+$('o-zoom').addEventListener('click', () => { $('df-img').src = $('o-img').src; $('df').showModal(); });
+$('o-meses').addEventListener('click', e => {
+  const m = e.target.dataset.m;
+  if (m) agir(async () => { if (await api('auto_pdf', m, paraGravar())) toast('Rascunho salvo.'); }, 'o-err2');
+});
+$('b-auto').addEventListener('click', () => { location.hash = 'auto'; agir(async () => { const e = await api('auto_estado'); if (e.pronta && !e.etapa && !await api('auto_rascunho')) $('o-fotos').click(); }); });
+const taxas = n => `${n} ${n === 1 ? 'taxa avulsa' : 'taxas avulsas'}`;
+$('o-taxas').addEventListener('click', () => agir(async () => {
+  await guardaRascunho();
+  const r = await api('auto_taxas');
+  if (!r) return;
+  RAS = null;
+  await auto();
+  toast(!r.achadas ? 'Este extrato não tem taxas avulsas.' : (r.postas ? `${taxas(r.postas)} no rascunho, ${R(r.soma)}.` : 'Nenhuma taxa nova para esta folha.') +
+    (r.usadas ? ` ${r.usadas} já em outro relatório.` : '') + (r.outras ? ` ${r.outras} de outras datas, fora deste.` : ''));
+}, 'o-err'));
+$('o-outra').addEventListener('click', () => $('o-fotos').click());
+$('o-segue').addEventListener('click', () => agir(async () => { parou = false; await guardaRascunho(); await api('auto_continuar'); RAS = null; await auto(); }, 'o-err'));
+let certeza = '';
+$('o-saldos').addEventListener('click', e => {
+  if (e.target.id !== 'o-inicial') return;
+  const s = RAS.inicial;
+  RAS.itens.unshift({foto: RAS.folhas.find(f => f.estado === 'lida').foto, escrito: 'saldo que o papel diz haver no caixa', tipo: 'entrada', data: s.data, valor: s.valor, quem: 'Saldo inicial do caixa', desc: '', obra: 'Saldo inicial', categoria: 'Outros', forma: FORMAS[0], duvidas: ['valor'], inicial: true});
+  RAS.itens.sort((a, b) => (a.data || '9999').localeCompare(b.data || '9999'));
+  RAS.inicial = null;
+  pintaLinhas();
+  guardaRascunho().catch(y => toast(y.message));
+});
+$('o-folhas').addEventListener('click', e => {
+  const {h, o} = e.target.dataset;
+  if (!o) return;
+  if (o === 'ver') return mostraFoto(h).then(() => $('o-zoom').click(), x => toast(x.message));
+  const n = RAS.itens.filter(x => x.foto === h).length;
+  if (o === 'tirar' && n && certeza !== h) { certeza = h; e.target.textContent = `Tirar a foto e ${n === 1 ? 'a linha dela' : `as ${n} linhas dela`}?`; return; }
+  certeza = '';
+  agir(async () => { await guardaRascunho(); await api('auto_folha', h, o); RAS = null; await auto(); }, 'o-err');
+});
+$('o-foto').addEventListener('click', () => $('o-fotos').click());
+$('o-baixar').addEventListener('click', () => agir(async () => { await api('auto_baixar'); await auto(); }, 'o-err'));
+$('o-para').addEventListener('click', () => agir(async () => { parou = true; await api('auto_cancelar'); }, 'o-err'));
+$('o-fotos').addEventListener('change', e => agir(async () => {
+  const fs = [...e.target.files];
+  if (!fs.length) return;
+  const ler = f => new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok({nome: f.name, dados: r.result.slice(r.result.indexOf(',') + 1)});
+    r.onerror = () => no(new Error('Não consegui abrir a foto.'));
+    r.readAsDataURL(f);
+  });
+  let ja = 0;
+  try {
+    if (RAS) await guardaRascunho();
+    parou = false;
+    ja = await api('auto_ler', await Promise.all(fs.map(ler)));
+  } finally { e.target.value = ''; RAS = null; await auto(); }
+  if (ja) toast(ja === 1 ? 'Uma foto já estava no rascunho e foi ignorada.' : `${ja} fotos já estavam no rascunho e foram ignoradas.`);
+}, 'o-err'));
+$('o-joga').addEventListener('click', () => agir(async () => { await api('auto_descartar'); RAS = null; $('o-obra').value = ''; await auto(); toast('Rascunho descartado. Nada foi gravado.'); }));
+$('fo').addEventListener('submit', e => {
+  e.preventDefault();
+  agir(async () => {
+    const r = await api('auto_gravar', paraGravar(), $('o-enviar').checked);
+    RAS = null;
+    $('o-obra').value = '';
+    await pinta();
+    location.hash = r.emitidos.length ? 'relatorios' : 'historico';
+    toast(`${r.gravados} ${r.gravados === 1 ? 'lançamento gravado' : 'lançamentos gravados'}.` + (r.emitidos.length ? ` ${r.emitidos.length === 1 ? 'Relatório criado' : 'Relatórios criados'}: ${r.emitidos.map(nomeMes).join(', ')}.` : ''));
+    await enviar();
+  }, 'o-err2');
+});
+
 /* ---------- banco ---------- */
 let mov = null;
 const movimento = (m, i) => `<div class="row"><b>${esc(m.texto || 'Movimento sem descrição')}</b><span class="v">${m.valor > 0 ? '+ ' : '− '}${R(Math.abs(m.valor))}</span>` +
   `<small>${D(m.data)}${m.conta ? ', conta final ' + esc(m.conta) : ''}</small>` + (m.motivo ? `<small class="full">${esc(m.motivo.motivo)}, por ${esc(m.motivo.socio)}</small>` :
-  `<span class="acoes"><button data-d="${i}">${m.valor > 0 ? 'Registrar entrada' : 'Declarar'}</button><button data-j="${i}">Justificar</button></span>`) + '</div>';
+  `<span class="acoes">${m.tarifa ? '' : `<button data-d="${i}">${m.valor > 0 ? 'Registrar entrada' : 'Declarar'}</button>`}<button data-j="${i}">Justificar</button></span>`) + '</div>';
 function banco() {
   const b = P.banco;
   $('bk-res').innerHTML = b ? `<p class="${b.pendentes.length ? 'bad' : 'ok'}"><b>${b.conferidos} de ${b.total} movimentos conferem.</b> ${b.pendentes.length ? b.pendentes.length + ' sem declaração.' : 'Nada pendente.'}${b.semBanco.length ? ' Lançamentos que não aparecem no extrato: ' + b.semBanco.join(', ') + '.' : ''}</p>` : '';
   $('bk-pend').innerHTML = b?.pendentes.slice(0, 200).map(movimento).join('') || `<p class="soft">${b ? 'Tudo declarado ou justificado.' : 'Importe um extrato para comparar.'}</p>`;
+  const meses = {};
+  P.taxas.forEach(t => (meses[t.dia.slice(0, 7)] ||= []).push(t));
+  $('bk-taxas').innerHTML = Object.keys(meses).length ? '<h2>Taxas avulsas</h2><p class="soft">Cada taxa entra no relatório do dia da operação que a gerou, uma vez só. Se o mês já foi assinado, entra no dia da cobrança.</p>' + Object.entries(meses).map(([m, l]) =>
+    `<div class="rel"><b>${nomeMes(m)}</b><p>${taxas(l.length)}, ${R(l.reduce((s, t) => s + t.valor, 0))}: ${l.map(t => `${R(t.valor)} em ${D(t.dia)}${t.certo ? '' : ' (dia provável)'}`).join(', ')}.</p><div class="act" style="margin:0"><button data-t="${m}">Pôr no relatório de ${nomeMes(m).toLowerCase()}</button></div></div>`).join('') : '';
   $('bk-just').innerHTML = b?.justificados.map(movimento).join('') || '<p class="soft">Nenhum.</p>';
   $('bk-ext').innerHTML = P.extratos.map(e => `<div class="row"><b>${D(e.inicio)} a ${D(e.fim)}</b><span></span><small>${[e.banco && 'banco ' + esc(e.banco), e.conta && 'conta final ' + esc(e.conta), 'importado por ' + esc(e.socio) + ' em ' + quando(e.em)].filter(Boolean).join(', ')}</small></div>`).join('') || '<p class="soft">Nenhum.</p>';
 }
@@ -349,6 +578,10 @@ $('b-ofx').addEventListener('click', () => agir(async () => {
   toast(`${n} movimentos importados.`);
   await enviar();
 }));
+$('bk-taxas').addEventListener('click', e => {
+  const m = e.target.dataset.t;
+  if (m) agir(async () => { const n = await api('lancar_taxas', m); await pinta(); toast(`${taxas(n)} no relatório de ${nomeMes(m).toLowerCase()}.`); await enviar(); });
+});
 $('bk-pend').addEventListener('click', e => {
   const j = e.target.closest('[data-j]'), d = e.target.closest('[data-d]');
   if (j) {
