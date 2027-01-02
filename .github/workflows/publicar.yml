@@ -8,8 +8,8 @@ permissions:
   contents: write
   actions: read
 env:
-  GERADO: "53199324461"  # execução de "Gerar o .exe" que foi testada
-  VERSAO: "0.10.0"
+  GERADO: "53303377259"  # execução de "Gerar o .exe" que foi testada
+  VERSAO: "0.11.0"
   GH_TOKEN: ${{ github.token }}
 jobs:
   publicar:
@@ -22,9 +22,36 @@ jobs:
           path: baixados
           run-id: ${{ env.GERADO }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaixaAJ-completo
+          path: completo
+          run-id: ${{ env.GERADO }}
+          github-token: ${{ github.token }}
+      - uses: actions/checkout@v4
       - run: |
-          ls -la baixados; sha256sum baixados/CaixaAJ.exe
-          gh release create "v$VERSAO" baixados/CaixaAJ.exe -R $GITHUB_REPOSITORY --title "CaixaAJ $VERSAO" \
-            --notes "Baixe o CaixaAJ.exe abaixo e abra com dois cliques. Na tela azul do Windows, clique em Mais informações e em Executar assim mesmo. Os dois sócios devem usar a mesma versão. SHA-256: $(sha256sum baixados/CaixaAJ.exe | cut -d' ' -f1)"
-          sleep 5
-          curl -sIL "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSAO/CaixaAJ.exe" | grep -i "^HTTP\|content-length"
+          # O GitHub não aceita arquivo de 2 GiB ou mais: o completo vai em partes, que o Windows junta com copy /b.
+          # As partes 2 e 3 são a IA e só mudam quando ela muda.
+          C=$(sha256sum completo/CaixaAJ.exe | cut -d' ' -f1); P=$(sha256sum baixados/CaixaAJ.exe | cut -d' ' -f1); ls -la completo baixados
+          pip install -q pillow cryptography
+          python3 - <<'X'
+          import os
+          from app import embutida
+          exe = "completo/CaixaAJ.exe"; a = list(embutida.arquivos(exe).values())
+          ini, fim = a[0][0], sum(a[-1]); cortes = [0, ini, ini + 1500 * 2**20, fim, os.path.getsize(exe)]
+          with open(exe, "rb") as f:
+              for n in range(4):
+                  f.seek(cortes[n]); falta = cortes[n + 1] - cortes[n]
+                  with open(f"completo/CaixaAJ-completo.exe.parte{n + 1}", "wb") as s:
+                      while falta: b = f.read(min(falta, 1 << 24)); s.write(b); falta -= len(b)
+          X
+          cat completo/*.parte* | sha256sum | grep "$C"
+          sha256sum completo/*.parte*
+          gh release create "v$VERSAO" baixados/CaixaAJ.exe completo/CaixaAJ-completo.exe.parte* -R $GITHUB_REPOSITORY --title "CaixaAJ $VERSAO" \
+            --notes "CaixaAJ.exe é o programa. Ele baixa a IA (2,2 GB) uma vez, na primeira vez que você usar o botão Auto. Na tela azul do Windows, clique em Mais informações e em Executar assim mesmo. Os dois sócios devem usar a mesma versão.
+
+          As quatro partes de CaixaAJ-completo.exe formam o programa com a IA dentro, para usar sem internet. Baixe as quatro na mesma pasta e junte com: copy /b CaixaAJ-completo.exe.parte1+CaixaAJ-completo.exe.parte2+CaixaAJ-completo.exe.parte3+CaixaAJ-completo.exe.parte4 CaixaAJ.exe
+
+          SHA-256 de CaixaAJ.exe: $P
+          SHA-256 do completo, já junto: $C"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSAO" -q '.assets[]|"\(.name) \(.size)"'
