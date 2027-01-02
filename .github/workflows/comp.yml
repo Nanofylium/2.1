@@ -1,0 +1,48 @@
+name: Completar
+on: {push: {branches: [completar]}}
+permissions: {contents: read, actions: read}
+jobs:
+  completo:  # o mesmo .exe, com a IA dentro
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaixaAJ
+          path: pequeno
+          run-id: 53298422151
+          github-token: ${{ github.token }}
+      - name: Juntar
+        shell: pwsh
+        run: |
+          pip install (Select-String -Path requirements.txt -Pattern '^(cryptography|pillow)==').Line
+          python -c "from app.manuscrito import MODELO; [print(a['url'], a['nome']) for a in MODELO['arquivos']]" | ForEach-Object { $u, $n = $_ -split ' '; curl.exe -sSfL --retry 5 --create-dirs -o "ia-de/$n" $u; if ($LASTEXITCODE -ne 0) { throw $n } }
+          New-Item -ItemType Directory dist | Out-Null
+          python -m app.embutida pequeno/CaixaAJ.exe ia-de dist/CaixaAJ.exe
+          if ($LASTEXITCODE -ne 0) { throw 'A junção falhou.' }
+          Remove-Item -Recurse ia-de
+      - name: Testar o .exe
+        shell: pwsh
+        run: |
+          $t = Get-Date
+          $p = Start-Process dist\CaixaAJ.exe -ArgumentList '--autoteste', "$pwd\resultado.json" -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); throw 'O .exe travou.' }
+          "segundos: $(((Get-Date) - $t).TotalSeconds)"
+          Get-Content resultado.json
+          if ($p.ExitCode -ne 0 -or -not (Get-Content resultado.json -Raw | ConvertFrom-Json).ia_dentro) { throw 'O autoteste falhou.' }
+          (Get-FileHash dist\CaixaAJ.exe -Algorithm SHA256).Hash
+          (Get-Item dist\CaixaAJ.exe).Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CaixaAJ-completo
+          path: dist/CaixaAJ.exe
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CaixaAJ
+          path: pequeno/CaixaAJ.exe
+          compression-level: 0
