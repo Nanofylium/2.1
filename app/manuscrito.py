@@ -141,7 +141,8 @@ def _limpo(t):
     t = re.sub(r"<table.*?</table>", lambda m: _tabela(m[0]), t, flags=re.S)
     t = re.sub(r"<[^>]+>", "", re.sub(r"</(p|h\d|li|div)>|<br\s*/?>", "\n", t))
     linhas = [re.sub(r"^\s*(#+|[-*](?=\s)|---+)\s*", "", x).replace("**", "").strip() for x in html.unescape(t).split("\n")]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(linhas)).strip()
+    t = re.sub(r"(?im)^(o)[lt](ra\b)", r"\1b\2", "\n".join(linhas))  # "Obra" em letra cursiva costuma sair "Olra"
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
 
 
 def _certeza_de(trecho, pedacos):
@@ -206,7 +207,10 @@ def anotacoes(texto):
             elif not resto and palavras <= _DO_SALDO and palavras & {"data", "hoje", "saldo", "valor"} and not _COMECA.match(x):
                 resto.append(x)  # "caixa nesta data", com a data e o valor nas linhas de baixo
             elif not _COMECA.match(x) and (_MES.search(_plano(x)) or re.match(r"(obra|servico)\b", _plano(x)) or _COMECA.match(proxima)):
-                if resto:
+                if resto and not saida and not titulo and not re.search(r"\d", " ".join(resto)):
+                    titulo = " ".join(resto)
+                    resto.clear()
+                elif resto:
                     fecha("")
                 if _MES.search(_plano(x)):
                     mes, do_dia = _mes_do_titulo(x), ""
@@ -256,7 +260,7 @@ def rascunho(anotadas, organizadas, pedacos, foto, hoje, titulo="", herdado=""):
             duvidas.add("desc")
         parte = a["secao"] + ": " if a["secao"] and _plano(a["secao"]) not in _plano(a["escrito"]) else ""
         saida.append({"foto": foto, "escrito": (parte + a["escrito"])[:300], "tipo": tipo, "data": data, "valor": valor, "quem": t["quem"], "desc": t["descricao"],
-                      "obra": t["obra"] or (t["descricao"] if tipo == "entrada" else ""), "categoria": t["categoria"] if t["categoria"] in CATEGORIAS else "Outros",
+                      "obra": obra[1].strip() if (obra := re.match(r"(?i)obra\s*:?\s+(.+)", a["secao"])) else t["obra"] or (t["descricao"] if tipo == "entrada" else ""), "categoria": t["categoria"] if t["categoria"] in CATEGORIAS else "Outros",
                       "forma": t["forma"] if t["forma"] in FORMAS else SEM_FORMA, "duvidas": sorted(duvidas), "parte": a["secao"], "pos": i})
     return saida
 
@@ -518,12 +522,13 @@ class IA:
     def _uma(self, h, jpeg, anterior=""):
         leitor, olhos, organiza = (self._caminho(a) for a in MODELO["arquivos"])
         im = Image.open(io.BytesIO(jpeg))
-        im.thumbnail((LADO, LADO))
-        b = io.BytesIO()
-        im.convert("RGB").save(b, "JPEG", quality=92)
-        texto, pedacos = self._pergunta(leitor, olhos, [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()}}], max_tokens=3000)
+        if max(im.size) > LADO:
+            im.thumbnail((LADO, LADO))
+            b = io.BytesIO()
+            im.convert("RGB").save(b, "JPEG", quality=92)
+            jpeg = b.getvalue()
+        texto, pedacos = self._pergunta(leitor, olhos, [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}], max_tokens=3000)
         texto = _limpo(texto)
-        self.texto = texto
         if len(re.findall(r"\d", texto)) < 3:
             return {"folha": "outro", "titulo": "", "total": 0, "saldos": [], "itens": []}
         if re.search(r"(?i)cupom fiscal|nota fiscal|nfc-?e|danfe|\bcnpj\b|consumidor", texto):

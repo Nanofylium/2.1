@@ -10,6 +10,13 @@ b = subprocess.run("find l -name llama-server", shell=True, capture_output=True,
 ps = [subprocess.Popen(["curl", "-sSL", "--retry", "3", "-o", "d/ia/" + a, f"https://huggingface.co/{r}/resolve/main/{a}"]) for r, a in arqs]; arqs = [a for r, a in arqs]; [p.wait() for p in ps]
 M.MODELO = {"nome": "", "arquivos": [{"nome": a, "tamanho": os.path.getsize("d/ia/" + a)} for a in arqs]}
 ia = M.IA("d")
+vl, vd = M._limpo, ia._desligar
+def limpo(t): r = vl(t); print("TEXTO", repr(r)); return r
+def desl():
+    try: print("MEM", [l for l in open(f"/proc/{ia._proc.pid}/status") if "VmHWM" in l or "RssAnon" in l])
+    except Exception as e: print(e)
+    vd()
+M._limpo, ia._desligar = limpo, desl
 sem = lambda t: M._plano(t)
 g = json.load(open("t/gab.json"))
 if parte == "c":
@@ -17,7 +24,7 @@ if parte == "c":
     g["mixcad"] = [["compra", "2026-09-07", 64000, "Casa Verde"], ["compra", "2026-09-07", 137500, "Gesseiro Ivo"], ["compra", "2026-09-09", 8350, "Ferragem Lima"], ["entrada", "2026-09-09", 290000, "Mercado Bom Preço"], ["compra", "2026-09-09", 31000, "Loca Mais"]]
 tot = dict.fromkeys(("linhas", "achadas", "valor", "data", "tipo", "quem"), 0); calado = avisado = 0; letras = []; T = []
 def ler(img, esc):
-    s = io.BytesIO(); im = Image.open(img); im.thumbnail((int(im.width * esc), 9999)); im.save(s, "JPEG", quality=88); t = time.time(); r = ia._uma("f", s.getvalue()); print("TEXTO", repr(ia.texto)); print("FOLHA", img, r["folha"], "|", r["titulo"], "|", r["total"], len(r["itens"])); return r["itens"], time.time() - t
+    s = io.BytesIO(); im = Image.open(img); im.thumbnail((int(im.width * esc), 9999)); im.save(s, "JPEG", quality=88); t = time.time(); r = ia._uma("f", s.getvalue()); print("FOLHA", img, r["folha"], "|", r["titulo"], "|", r["total"], len(r["itens"])); return r["itens"], time.time() - t
 M.date = type("D", (date,), {"today": classmethod(lambda c: date(2027, 1, 1))})
 ns = [n for n in g if n.startswith("nota")] if parte == "a" else [n for n in g if not n.startswith("nota")]
 for n in ns:
