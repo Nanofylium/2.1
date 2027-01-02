@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: CaixaAJ
@@ -28,7 +29,6 @@ jobs:
           path: completo
           run-id: ${{ env.GERADO }}
           github-token: ${{ github.token }}
-      - uses: actions/checkout@v4
       - run: |
           # O GitHub não aceita arquivo de 2 GiB ou mais: o completo vai em partes, que o Windows junta com copy /b.
           # As partes 2 e 3 são a IA e só mudam quando ela muda.
