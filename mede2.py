@@ -1,15 +1,21 @@
 import difflib, io, json, os, subprocess, sys, tempfile, time
 from datetime import date
 from PIL import Image
-repo, arqs, parte = sys.argv[1], sys.argv[2:4], sys.argv[4]
+repo, parte = sys.argv[1], sys.argv[4]; arqs = []
+for a in sys.argv[2:4]:
+    r, n = a.split(":"); arqs.append((r, n))
 from app import manuscrito as M
 subprocess.run("curl -sSL -o l.tgz https://github.com/ggml-org/llama.cpp/releases/download/b13886/llama-b13886-bin-ubuntu-x64.tar.gz; mkdir l; tar xf l.tgz -C l; mkdir -p d/ia", shell=True, check=True)
 b = subprocess.run("find l -name llama-server", shell=True, capture_output=True, text=True).stdout.split()[0]; M._motor = lambda p: b
-ps = [subprocess.Popen(["curl", "-sSL", "--retry", "3", "-o", "d/ia/" + a, f"https://huggingface.co/{repo}/resolve/main/{a}"]) for a in arqs]; [p.wait() for p in ps]
+ps = [subprocess.Popen(["curl", "-sSL", "--retry", "3", "-o", "d/ia/" + a, f"https://huggingface.co/{r}/resolve/main/{a}"]) for r, a in arqs]; arqs = [a for r, a in arqs]; [p.wait() for p in ps]
 M.MODELO = {"nome": "", "arquivos": [{"nome": a, "tamanho": os.path.getsize("d/ia/" + a)} for a in arqs]}
 ia = M.IA("d"); porta, chave = ia._ligar()
 sem = lambda t: M._plano(t)
-g = json.load(open("t/gab.json")); tot = dict.fromkeys(("linhas", "achadas", "valor", "data", "tipo", "quem"), 0); calado = avisado = 0; letras = []; T = []
+g = json.load(open("t/gab.json"))
+if parte == "c":
+    import shutil; shutil.copy("tests/manuscritos/caderno.jpg", "t/mixcad.jpg")
+    g["mixcad"] = [["compra", "2026-09-07", 64000, "Casa Verde"], ["compra", "2026-09-07", 137500, "Gesseiro Ivo"], ["compra", "2026-09-09", 8350, "Ferragem Lima"], ["entrada", "2026-09-09", 290000, "Mercado Bom Preço"], ["compra", "2026-09-09", 31000, "Loca Mais"]]
+tot = dict.fromkeys(("linhas", "achadas", "valor", "data", "tipo", "quem"), 0); calado = avisado = 0; letras = []; T = []
 def ler(img, esc):
     s = io.BytesIO(); im = Image.open(img); im.thumbnail((int(im.width * esc), 9999)); im.save(s, "JPEG", quality=88); t = time.time(); r = ia._uma(porta, chave, "f", s.getvalue()); print("FOLHA", img, r["folha"], "|", r["titulo"], "|", r["total"], len(r["itens"])); return r["itens"], time.time() - t
 M.date = type("D", (date,), {"today": classmethod(lambda c: date(2027, 1, 1))})

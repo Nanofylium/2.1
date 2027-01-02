@@ -2,8 +2,22 @@ name: Sonda
 on: {push: {branches: [sonda-correio]}}
 permissions: {contents: read, actions: read}
 jobs:
-  lista:
+  mede:
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [a, b, c]
+        m:
+          - {n: q4, a: "unsloth/Qwen3.5-4B-GGUF:Qwen3.5-4B-Q4_K_M.gguf", v: "ggml-org/Qwen3.5-4B-GGUF:mmproj-Qwen3.5-4B-Q8_0.gguf"}
+          - {n: iq2xxs, a: "unsloth/Qwen3.5-4B-GGUF:Qwen3.5-4B-UD-IQ2_XXS.gguf", v: "ggml-org/Qwen3.5-4B-GGUF:mmproj-Qwen3.5-4B-Q8_0.gguf"}
+          - {n: iq2m, a: "unsloth/Qwen3.5-4B-GGUF:Qwen3.5-4B-UD-IQ2_M.gguf", v: "ggml-org/Qwen3.5-4B-GGUF:mmproj-Qwen3.5-4B-Q8_0.gguf"}
+          - {n: bon4, a: "prism-ml/Ternary-Bonsai-2-4B-gguf:Ternary-Bonsai-2-4B-Q2_0.gguf", v: "prism-ml/Ternary-Bonsai-2-4B-gguf:Ternary-Bonsai-2-4B-mmproj-Q8_0.gguf"}
+          - {n: bon9, a: "prism-ml/Ternary-Bonsai-2-9B-gguf:Ternary-Bonsai-2-9B-Q2_0.gguf", v: "prism-ml/Ternary-Bonsai-2-9B-gguf:Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf"}
+    name: "${{ matrix.m.n }}-${{ matrix.parte }}"
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: python3 lista.py
+      - uses: actions/download-artifact@v4
+        with: {name: t, path: t, run-id: "${{ matrix.parte == 'c' && '53179618554' || '53178369689' }}", github-token: "${{ github.token }}"}
+      - run: python3 acha.py; pip install -q pillow cryptography && python3 -u mede2.py ${{ matrix.m.n }} ${{ matrix.m.a }} ${{ matrix.m.v }} ${{ matrix.parte }}
