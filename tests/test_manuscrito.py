@@ -240,6 +240,12 @@ def test_duvidas():
     assert d(p=[("05", -1), ("/11/2026 areia Silva 90,00", -0.01)]) == ["data"]
 
 
+def test_nome_pela_metade_e_completado():
+    for quem, escrito, certo_ in (("Casa", "28/10 cano Hidro Casa 264,70", "Hidro Casa"), ("Posto 150", "21/11 gasolina Posto 150,00", "Posto"), ("Mercado", "recebido Mercado Bom Dia 9,00", "Mercado Bom Dia"),
+                                  ("Silva", "05/10 Areia Silva 9,00", "Silva"), ("LOCA", "LOCA MAIS CACAMBA 9,00", "LOCA"), ("Ana", "uber Ana 43,90", "Ana"), ("", "areia 9,00", "")):
+        assert M._nome_inteiro(quem, escrito) == certo_
+
+
 def test_data_e_valor_saem_do_texto_por_regra():
     v = lambda t, **k: [(x["data"], x["valor"]) for x in le(t, **k)]
     assert v("Julho 2026\n05/07 tinta 318,00\n\n16/07 disco\n\n74,90") == [("2026-07-05", 31800), ("2026-07-16", 7490)]

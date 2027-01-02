@@ -247,12 +247,24 @@ def anotacoes(texto):
     return titulo, saida
 
 
+def _nome_inteiro(quem, escrito):
+    """Completa o nome que saiu pela metade: em "cano Hidro Casa", "Casa" é "Hidro Casa". Só quando a linha não está toda em maiúsculas."""
+    quem = re.sub(r"(\s+[\d.,/$]+)+$", "", quem)
+    m = re.search(rf"(?<!\w){re.escape(quem)}(?!\w)", escrito) if quem and quem[0].isupper() and escrito != escrito.upper() else None
+    if not m:
+        return quem
+    antes = re.search(r"(?<=[a-zà-ÿ] )(?:[A-ZÀ-Þ][a-zà-ÿ]+ )+$", escrito[:m.start()])
+    depois = re.match(r"(?: [A-ZÀ-Þ][a-zà-ÿ]+)+(?! ?\w*[A-ZÀ-Þ])", escrito[m.end():])
+    return (antes[0] if antes else "") + quem + (depois[0] if depois else "")
+
+
 def rascunho(anotadas, organizadas, pedacos, foto, hoje, titulo="", herdado=""):
     """Lançamentos prontos para conferir. `duvidas` lista os campos que o sócio precisa olhar."""
     saida = []
     for i, a in enumerate(anotadas):
         t = {c: str((organizadas[i] if i < len(organizadas) else {}).get(c) or "").strip()[:200] for c in ("tipo", "quem", "descricao", "obra", "categoria", "forma")}
         duvidas, valor = set(), centavos(a["valor"])
+        t["quem"] = _nome_inteiro(t["quem"], a["escrito"])
         data, certa = dia(a["data"], hoje, a["mes"] or titulo or herdado)
         if not valor or _certeza_de(a["valor"], pedacos) < CERTEZA or re.search(r"\.\d{1,2}$|[.,]$", a["valor"]) or not re.search(r",\d\d$|\.\d{3}$|R\$", a["valor"] if "," in a["valor"] or "." in a["valor"] else a["escrito"]):
             duvidas.add("valor")

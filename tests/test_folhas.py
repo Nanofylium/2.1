@@ -54,6 +54,15 @@ def test_mesma_folha_fotografada_duas_vezes_conta_uma_vez():
     assert not any(x["repetido"] for x in F.repetidos(r, []))
 
 
+def test_folha_repetida_com_entrada_trocada_por_compra():
+    r = rascunho("a", "b")
+    le(r, "a", *folha_a("a"))
+    outra = folha_a("b")
+    outra[1].update(tipo="entrada", valor=85000)
+    le(r, "b", *outra)
+    assert len(r["itens"]) == 3 and r["itens"][1]["outra"]["valor"] == 85000 and r["itens"][1]["duvidas"] == ["tipo", "valor"]
+
+
 def test_tirar_a_foto_original_faz_a_copia_valer():
     r = rascunho("a", "b")
     le(r, "a", *folha_a("a"))

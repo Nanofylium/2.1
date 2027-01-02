@@ -59,7 +59,8 @@ def _pares(velhos, novos):
                 dia, valor = v["data"] == n["data"], v["valor"] == n["valor"]
                 if passo == "sem data":  # uma das fotos não deixou ler a data
                     dia = not dia and not (v["data"] and n["data"])
-                if v["tipo"] == n["tipo"] and (dia != valor and _parecido(v, n) > 0.75 if passo == "difere" else dia and valor and _parecido(v, n) > 0.5):
+                # a IA pode ter trocado entrada por compra em uma das fotos: aí o texto tem de ser quase igual
+                if (v["tipo"] == n["tipo"] or _parecido(v, n) > 0.75) and (dia != valor and _parecido(v, n) > 0.75 if passo == "difere" else dia and valor and _parecido(v, n) > 0.5):
                     saida.append((v, n, ("data" if valor else "valor") if passo == "difere" else ""))
                     livres.remove(v)
                     break
@@ -130,6 +131,8 @@ def acrescentar(r, foto, lido):
             if n["data"] and not v["data"]:
                 v["data"] = n["data"]
                 _duvida(v, "data")
+            if n["tipo"] != v["tipo"]:
+                _duvida(v, "tipo")
             if campo:  # as duas fotos não dizem o mesmo: quem escolhe é o sócio
                 v["outra"] = {"campo": campo, "valor": n[campo], "foto": foto}
                 _duvida(v, campo)

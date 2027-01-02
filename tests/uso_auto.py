@@ -29,7 +29,7 @@ PAPEL = [("entrada", "2026-07-03", "2.600,00", "Roberto"), ("compra", "2026-07-0
 
 # caderno em letra de forma: data no alto de cada parte, anotação em duas linhas e saldos do caixa que não fecham por R$ 12,00
 CADERNO = [("compra", "2026-09-07", "640,00", "Casa Verde"), ("compra", "2026-09-07", "1.375,00", "Gesseiro Ivo"), ("compra", "2026-09-09", "83,50", "Ferragem Lima"),
-           ("entrada", "2026-09-09", "2.900,00", "Mercado Bom Pre"), ("compra", "2026-09-09", "310,00", "Loca Mais")]
+           ("entrada", "2026-09-09", "2.900,00", "Mercado Bom"), ("compra", "2026-09-09", "310,00", "Loca Mais")]
 
 
 def motores():
@@ -91,8 +91,8 @@ def auto(c, troca):
     def guarda():
         """A IA veio no .exe: aparece pronta sozinha, com o endereço do download bloqueado."""
         inicio = time.monotonic()
-        g.click("#b-auto")
-        g.wait_for_selector("#o-anda:not([hidden]), #o-foto")
+        c.ir("auto")
+        g.wait_for_selector("#o-anda:not([hidden]), #o-pede:not([hidden])")
         c.foto("guardando")
         visto = c.texto("#o-anda") if g.is_visible("#o-anda") else ""
         g.wait_for_selector("#o-foto", timeout=600000)
@@ -245,7 +245,7 @@ def auto(c, troca):
         c.entrar(UM)
         c.dentro()
         e = c.g.evaluate("window.pywebview.api.auto_estado()")["dados"]
-        igual((e["pronta"], e["dentro"], e["etapa"], len(antes)), (True, False, "", 2))
+        igual((e["pronta"], e["dentro"], e["etapa"], len(antes)), (True, False, "", 3))
         igual({n: os.stat(os.path.join(ia, n)).st_mtime_ns for n in antes}, antes)
         c.ir("auto")
         certo(not c.g.is_visible("#o-baixar"), "pediu a IA de novo")
