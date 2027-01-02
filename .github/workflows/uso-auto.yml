@@ -28,4 +28,15 @@ jobs:
           path: baixados
           run-id: ${{ inputs.gerado || env.GERADO }}
           github-token: ${{ github.token }}
-      - run: python tests/uso_auto.py baixados/CaixaAJ.exe
+      - uses: actions/download-artifact@v4
+        with:
+          name: CaixaAJ-completo
+          path: completo
+          run-id: ${{ inputs.gerado || env.GERADO }}
+          github-token: ${{ github.token }}
+      - name: Impedir o download da IA
+        shell: pwsh
+        run: Add-Content "$env:windir\System32\drivers\etc\hosts" "`r`n0.0.0.0 huggingface.co"
+      - run: python tests/uso_auto.py completo/CaixaAJ.exe
+        env:
+          PEQUENO: ${{ github.workspace }}\baixados\CaixaAJ.exe

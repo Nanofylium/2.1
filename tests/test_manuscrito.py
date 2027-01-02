@@ -5,6 +5,7 @@ import io
 import json
 import os
 import stat
+import struct
 import sys
 import time
 import zipfile
@@ -13,6 +14,7 @@ from datetime import date
 import pytest
 from PIL import Image
 
+from app import embutida
 from app import livro as L
 from app import manuscrito as M
 from app.folhas import em_ordem
@@ -154,6 +156,35 @@ def test_download_com_defeito_e_descartado(api, monkeypatch):
     certo(api.auto_baixar())
     e = espera(api)
     assert "defeito" in e["erro"] and not e["pronta"] and os.listdir(api._ia.pasta) == []
+
+
+def test_ia_dentro_do_exe_e_guardada_sem_internet(api, tmp_path, monkeypatch):
+    # um .exe de mentira: cabeçalho, uma seção de 100 bytes na posição 512 e o pacote do PyInstaller no fim
+    pe = bytearray(612)
+    pe[:2], pe[0x3C:0x40], pe[64:68] = b"MZ", struct.pack("<I", 64), b"PE\0\0"
+    struct.pack_into("<H", pe, 70, 1)
+    struct.pack_into("<II", pe, 64 + 24 + 16, 100, 512)
+    (tmp_path / "pequeno.exe").write_bytes(pe + b"PACOTE")
+    os.makedirs(tmp_path / "de")
+    for a in M.MODELO["arquivos"]:
+        (tmp_path / "de" / a["nome"]).write_bytes((tmp_path / "origem").read_bytes())
+        a["url"] = "http://127.0.0.1:9/nada"
+    exe = str(tmp_path / "completo.exe")
+    embutida.juntar(str(tmp_path / "pequeno.exe"), M.MODELO["arquivos"], str(tmp_path / "de"), exe)
+    b = open(exe, "rb").read()
+    assert b[:612] == pe and b.endswith(b"PACOTE") and embutida.arquivos(str(tmp_path / "pequeno.exe")) == {}
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "pequeno.exe"))
+    api._ia.guardar()
+    assert not certo(api.auto_estado())["dentro"] and not api._ia.pronta()
+    monkeypatch.setattr(sys, "executable", exe)
+    assert certo(api.auto_estado())["dentro"]
+    api._ia.guardar()
+    e = espera(api)
+    assert e["pronta"] and not e["erro"] and sorted(os.listdir(api._ia.pasta)) == ["m.gguf", "p.gguf"]
+    antes = os.stat(os.path.join(api._ia.pasta, "m.gguf")).st_mtime_ns
+    api._ia.guardar()  # a próxima versão já encontra a IA e não copia de novo
+    assert not api._ia.etapa and os.stat(os.path.join(api._ia.pasta, "m.gguf")).st_mtime_ns == antes
 
 
 @pytest.mark.parametrize("t,v", [("1.345,80", 134580), ("R$ 220", 22000), ("3.200", 320000), ("87.50", 8750), ("1,234.56", 123456), ("12 mil", 1200000), ("", 0), ("1.2.3", 0), ("350,-", 35000)])

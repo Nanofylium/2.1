@@ -352,13 +352,14 @@ async function auto() {
   $('o-anda').hidden = !e.etapa;
   $('fo').hidden = !r;
   $('o-tam').textContent = GB(e.total);
-  $('o-baixar').textContent = e.feito && !e.pronta ? 'Continuar o download' : 'Baixar a IA';
+  $('o-vem').textContent = e.dentro ? 'Ela já veio dentro do programa e só precisa ser guardada neste computador, uma vez e sem internet:' : 'Ela precisa ser baixada uma vez:';
+  $('o-baixar').textContent = e.dentro ? 'Guardar a IA' : e.feito && !e.pronta ? 'Continuar o download' : 'Baixar a IA';
   if (e.etapa) {
-    const baixa = e.etapa === 'baixando';
-    $('o-que').textContent = baixa ? 'Baixando a IA' : 'Lendo o manuscrito';
+    const baixa = e.etapa !== 'lendo';
+    $('o-que').textContent = e.etapa === 'baixando' ? 'Baixando a IA' : baixa ? 'Guardando a IA neste computador' : 'Lendo o manuscrito';
     $('o-barra').className = baixa ? '' : 'vai';
     $('o-barra').style.width = baixa ? e.feito / e.total * 100 + '%' : '';
-    $('o-det').textContent = baixa ? `${GB(e.feito)} de ${GB(e.total)}` : `${e.foto[1] > 1 ? `Foto ${e.foto[0] || 1} de ${e.foto[1]}. ` : ''}${faltam(e)} Cada foto lida já fica guardada. Se o programa for fechado, a leitura continua de onde parou. Depois de 10 minutos parado o programa pede a senha, mas a leitura não para.`;
+    $('o-det').textContent = baixa ? `${GB(e.feito)} de ${GB(e.total)}${e.etapa === 'guardando' ? '. Acontece uma vez só. Se o programa está no pendrive, não o retire ainda.' : ''}` : `${e.foto[1] > 1 ? `Foto ${e.foto[0] || 1} de ${e.foto[1]}. ` : ''}${faltam(e)} Cada foto lida já fica guardada. Se o programa for fechado, a leitura continua de onde parou. Depois de 10 minutos parado o programa pede a senha, mas a leitura não para.`;
     olhando = setTimeout(() => { if (P) auto().catch(x => toast(x.message)); }, 1500);
   } else if (r && !RAS) {
     RAS = r;

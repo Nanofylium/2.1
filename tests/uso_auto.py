@@ -14,6 +14,7 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.p
 import uso_real as U  # noqa: E402
 from uso_real import UM, certo, igual  # noqa: E402
 
+PEQUENO = os.environ.get("PEQUENO")  # outro .exe, sem a IA, para trocar depois do completo
 FOTOS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "manuscritos", n) for n in ("dezembro.jpg", "julho.jpg", "desarrumado.jpg")]
 # o que está escrito nas fotos, na ordem de data
 PAPEL = [("entrada", "2026-07-03", "2.600,00", "Roberto"), ("compra", "2026-07-05", "318,00", "Tintas Rio"),
@@ -86,7 +87,22 @@ def auto(c, troca):
         g.click("#o-baixar")
         g.wait_for_selector("#o-foto", timeout=900000)
         return f"pausado com {meio / 1e6:.0f} MB, no fim {sum(os.path.getsize(os.path.join(ia, n)) for n in os.listdir(ia)) / 1e9:.2f} GB"
-    p("Clicar em Auto, baixar a IA, pausar e continuar", baixa)
+
+    def guarda():
+        """A IA veio no .exe: aparece pronta sozinha, com o endereço do download bloqueado."""
+        inicio = time.monotonic()
+        g.click("#b-auto")
+        g.wait_for_selector("#o-anda:not([hidden]), #o-foto")
+        c.foto("guardando")
+        visto = c.texto("#o-anda") if g.is_visible("#o-anda") else ""
+        g.wait_for_selector("#o-foto", timeout=600000)
+        c.foto("ia-pronta")
+        certo("Baixando" not in visto and not g.is_visible("#o-baixar"), visto)
+        return f"{time.monotonic() - inicio:.0f} s. {visto}"
+    if PEQUENO:
+        p("Abrir o .exe completo e achar a IA pronta, sem download", guarda)
+    else:
+        p("Clicar em Auto, baixar a IA, pausar e continuar", baixa)
 
     def le():
         antes = c.saldo()
@@ -219,6 +235,23 @@ def auto(c, troca):
         igual(c.texto("#bk-taxas"), "")
         return t
     p("Pôr as taxas do extrato só no relatório da folha", taxas)
+
+    def outra_versao():
+        ia = os.path.join(c.dados, "ia")
+        antes = {n: os.stat(os.path.join(ia, n)).st_mtime_ns for n in os.listdir(ia) if n.endswith(".gguf")}
+        c.fechar()
+        c.exe = PEQUENO
+        c.abrir()
+        c.entrar(UM)
+        c.dentro()
+        e = c.g.evaluate("window.pywebview.api.auto_estado()")["dados"]
+        igual((e["pronta"], e["dentro"], e["etapa"], len(antes)), (True, False, "", 2))
+        igual({n: os.stat(os.path.join(ia, n)).st_mtime_ns for n in antes}, antes)
+        c.ir("auto")
+        certo(not c.g.is_visible("#o-baixar"), "pediu a IA de novo")
+        c.foto("outra-versao")
+    if PEQUENO:
+        p("Trocar o .exe e continuar com a IA que já está no computador", outra_versao)
 
 
 if __name__ == "__main__":

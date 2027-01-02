@@ -23,6 +23,7 @@ import urllib.request
 import zipfile
 from datetime import date
 
+from . import embutida
 from .livro import CATEGORIAS, VALOR_MAXIMO, Erro
 
 _HF = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/"
@@ -238,7 +239,17 @@ class IA:
 
     def estado(self):
         return {"pronta": self.pronta(), "etapa": self.etapa, "erro": self.erro, "feito": self.feito, "foto": self.foto, "segundos": round(time.time() - self.inicio) if self.inicio else 0,
-                "total": self.total or sum(a["tamanho"] for a in MODELO["arquivos"]), "modelo": MODELO["nome"]}
+                "total": self.total or sum(a["tamanho"] for a in MODELO["arquivos"]), "modelo": MODELO["nome"], "dentro": self.dentro()}
+
+    def dentro(self):
+        """A IA inteira veio neste .exe?"""
+        tem = embutida.arquivos()
+        return all(tem.get(a["nome"], (0, 0))[1] == a["tamanho"] for a in MODELO["arquivos"])
+
+    def guardar(self):
+        """Ao abrir: se a IA veio no .exe e ainda não está no computador, guarda. As próximas versões já a encontram."""
+        if not self.pronta() and self.dentro():
+            self.baixar()
 
     def _comecar(self, etapa, f, *a):
         with self._trava:
@@ -268,7 +279,7 @@ class IA:
 
     # ---------- baixar ----------
     def baixar(self):
-        self._comecar("baixando", self._baixar)
+        self._comecar("guardando" if self.dentro() else "baixando", self._baixar)
 
     def _baixar(self):
         os.makedirs(self.pasta, exist_ok=True)
@@ -285,6 +296,32 @@ class IA:
         if os.path.exists(fim) and os.path.getsize(fim) == a["tamanho"]:
             self.feito = base + a["tamanho"]
             return
+        posicao, tamanho = embutida.arquivos().get(a["nome"], (0, 0))
+        if tamanho == a["tamanho"]:
+            self._copiar(a, parte, posicao)
+        else:
+            self._da_internet(a, parte, base)
+        h = hashlib.sha256()
+        with open(parte, "rb") as f:
+            while b := f.read(1 << 22):
+                h.update(b)
+        if h.hexdigest() != a["sha256"]:
+            os.remove(parte)
+            raise Erro("O arquivo da IA chegou com defeito e foi descartado. Tente de novo.")
+        os.replace(parte, fim)
+
+    def _copiar(self, a, parte, posicao):
+        falta = a["tamanho"]
+        with open(sys.executable, "rb") as de, open(parte, "wb") as f:
+            de.seek(posicao)
+            while falta and (b := de.read(min(falta, 1 << 22))):
+                if self._parar.is_set():
+                    raise Erro("A preparação da IA foi pausada.")
+                f.write(b)
+                falta -= len(b)
+                self.feito += len(b)
+
+    def _da_internet(self, a, parte, base):
         for tentativa in range(6):
             tem = os.path.getsize(parte) if os.path.exists(parte) else 0
             if tem > a["tamanho"]:
@@ -310,14 +347,6 @@ class IA:
                     raise Erro("Download pausado. O que já veio está guardado.") from None
         if not os.path.exists(parte) or os.path.getsize(parte) != a["tamanho"]:
             raise Erro("A internet caiu durante o download. Tente de novo: ele continua de onde parou.")
-        h = hashlib.sha256()
-        with open(parte, "rb") as f:
-            while b := f.read(1 << 22):
-                h.update(b)
-        if h.hexdigest() != a["sha256"]:
-            os.remove(parte)
-            raise Erro("O arquivo da IA chegou com defeito e foi descartado. Tente de novo.")
-        os.replace(parte, fim)
 
     # ---------- ler ----------
     def ler(self, fotos, pronto):

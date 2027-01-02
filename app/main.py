@@ -1102,6 +1102,13 @@ def autoteste(saida):
                     res["erros_" + os.path.basename(s.pasta)] = open(os.path.join(s.pasta, "erros.log"), encoding="utf-8").read()[-2000:] if os.path.exists(os.path.join(s.pasta, "erros.log")) else ""
             assert not um.rodando() and not dois.rodando()
             api.sair()
+            res["ia_dentro"] = api._ia.dentro()
+            if res["ia_dentro"]:
+                ia = manuscrito.IA(t)
+                ia.guardar()
+                while ia.estado()["etapa"]:
+                    time.sleep(0.5)
+                assert ia.pronta(), ia.erro
             j = webview.create_window("autoteste", os.path.join(WEB, "index.html"), js_api=api, hidden=True)
             api._janela = j
 
@@ -1185,5 +1192,6 @@ def principal():
     threading.Thread(target=api._religar, daemon=True).start()
     api._janela = webview.create_window("Caixa AJ", os.path.join(WEB, "index.html"), js_api=api,
                                         width=1200, height=820, min_size=(420, 600), background_color="#111111", maximized=_tela_pequena())
+    api._ia.guardar()
     webview.start()
     api._ia.cancelar()
