@@ -1,11 +1,9 @@
 import json,urllib.request as u
-g=lambda p:json.loads(u.urlopen("https://huggingface.co/api/"+p,timeout=60).read())
-vistos=set()
-for a in ("Qwen","google","openbmb","HuggingFaceTB","PaddlePaddle","zai-org","tencent","lightonai","LiquidAI","mistralai","deepseek-ai","microsoft","OpenGVLab","ibm-granite","rednote-hilab","nvidia","meta-models","thinkingmachines"):
+t=lambda p:u.urlopen("https://huggingface.co/"+p,timeout=60).read()
+for q in ("PaddleOCR-VL-1.8","PaddleOCR-VL-1.6","MiniCPM-OCR","LightOnOCR-3","GLM-OCR","surya-ocr-2.5","Unlimited-OCR-2","OCRia","Qwen3.5-2B","LFM3-VL-2B","InternVL3_5-2B"):
     try:
-        for m in g(f"models?author={a}&sort=createdAt&direction=-1&limit=100&full=false&expand[]=safetensors&expand[]=pipeline_tag&expand[]=createdAt&expand[]=tags"):
-            n=(m.get("safetensors") or {}).get("total",0)
-            if m.get("pipeline_tag")=="image-text-to-text" and 0<n<6.5e9: print(m["id"],round(n/1e9,2),m["createdAt"][:10],[t[8:] for t in m["tags"] if t.startswith("license:")])
-    except Exception as e: print(a,repr(e)[:200])
-for q in ("OCR","VL"):
-    for m in g(f"models?search={q}&library=gguf&sort=downloads&limit=40"): print("gguf",m["id"],m.get("downloads"),m.get("createdAt","")[:10])
+        for m in json.loads(t(f"api/models?search={q}&library=gguf&sort=downloads&limit=8")):
+            if "gguf" in m["id"].lower():
+                f=[(round(x["size"]/1e9,2),x["path"]) for x in json.loads(t(f"api/models/{m['id']}/tree/main")) if x["path"].endswith(".gguf")]
+                print(m["id"],m.get("downloads"),[x[8:] for x in m["tags"] if x.startswith("license:")],f[:14])
+    except Exception as e: print(q,repr(e)[:100])
