@@ -6,6 +6,8 @@ do SHA-256. A IA só escreve um rascunho: quem grava é o sócio, depois de conf
 import base64
 import ctypes
 import hashlib
+import html
+import io
 import json
 import logging
 import os
@@ -21,8 +23,12 @@ import unicodedata
 import urllib.error
 import urllib.request
 import zipfile
+from collections import Counter
 from datetime import date
 
+from PIL import Image
+
+from . import embutida
 from .livro import CATEGORIAS, VALOR_MAXIMO, Erro
 
 _HF = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/"
@@ -48,16 +54,16 @@ ESQUEMA = {"type": "object", "required": ["folha", "titulo", "lancamentos", "tot
     "type": "object", "required": list(CAMPOS), "properties": {
         **{c: _T for c in CAMPOS}, "tipo": {"enum": ["entrada", "compra", "incerto"]},
         "categoria": {"enum": [*CATEGORIAS, ""]}, "forma": {"enum": [*FORMAS, ""]}}}}}}
-PEDIDO = """A foto mostra um manuscrito com o controle de dinheiro de uma pequena empresa de construção, em português do Brasil.
-A folha pode estar desarrumada: partes em lugares diferentes, duas colunas, setas, anotações na margem ou tortas. Procure na folha inteira e leia uma parte de cada vez.
-Em folha, diga o que a foto mostra: "manuscrito"; "nota" para nota fiscal ou cupom impresso; "outro" para o que não tem relação com dinheiro. Em "nota" e "outro", deixe lancamentos vazio.
+PEDIDO = """O texto abaixo é a cópia, feita por um leitor automático, de uma folha com o controle de dinheiro de uma pequena empresa de construção, em português do Brasil.
+A folha pode estar desarrumada: partes fora de ordem, duas colunas, anotações soltas. O leitor pode ter trocado alguma letra. Organize uma parte de cada vez.
+Em folha, diga o que a folha é: "manuscrito"; "nota" para nota fiscal ou cupom impresso; "outro" para o que não tem relação com dinheiro. Em "nota" e "outro", deixe lancamentos vazio.
 Em total, copie o total geral, se estiver escrito no fim. Senão, deixe vazio.
 Em saldos, ponha cada valor que o papel diz haver no caixa em uma data, como "valor no caixa" ou "saldo". Saldo não é lançamento.
 Em titulo, copie o título geral da folha, como o mês e o ano. Se não houver, deixe vazio.
 Em lancamentos, ponha cada compra, pagamento ou recebimento, uma vez só. Uma anotação pode ocupar várias linhas do papel: junte tudo até o valor dela. Não invente, não some e não pule nenhuma. Títulos e totais não são lançamentos.
 Se a primeira ou a última anotação estiver pela metade, porque continua em outra folha, copie a parte que aparece.
 - secao: o título da parte da folha em que a anotação está, como a data, o mês ou a obra. Se não houver, deixe vazio.
-- escrito: a anotação inteira, exatamente como está no papel.
+- escrito: a anotação inteira, exatamente como está no texto.
 - data: dia/mês/ano. Se a data, o mês ou o ano só aparece no título da parte ou da folha, use o de lá. Se houver aspas ou "idem" no lugar da data, repita a de cima. Se não der para saber, deixe vazio.
 - tipo: "entrada" para dinheiro que a empresa recebeu; "compra" para dinheiro que saiu; "incerto" se não der para saber.
 - quem: a pessoa, loja ou empresa que pagou ou recebeu.
@@ -65,7 +71,10 @@ Se a primeira ou a última anotação estiver pela metade, porque continua em ou
 - obra: a obra ou o serviço, se estiver escrito na linha ou no título da parte. Senão, vazio.
 - categoria: o tipo de gasto, só para compra. Senão, vazio.
 - forma: como foi pago, se estiver escrito. Senão, vazio.
-- valor: o número exatamente como está escrito. O cifrão pode encostar no número: não o confunda com um algarismo. Se a borda da foto cortar o valor, copie só o que aparece."""
+- valor: o número exatamente como está escrito. Não corrija nem complete números.
+
+Texto da folha:
+"""
 
 
 # ---------- o que a IA escreveu vira rascunho ----------
@@ -174,6 +183,68 @@ def separa_saldos(itens, saldos, total):
     return ficam, saldos, 0 if any(s["valor"] == total for s in saldos) else total
 
 
+# ---------- o que o leitor copiou ----------
+LADO = 1600  # pontos no lado maior: o tamanho com que o leitor foi treinado
+_DINHEIRO = re.compile(r"(?:(?<![\d.,/-])\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|(?<![\d.,/-])\d+,\d\d|(?<=R\$)\s?\d[\d.,]*)(?![\d/-])")
+
+
+def _tabela(t):
+    """Linhas de uma tabela. Duas colunas com dinheiro são duas partes da folha, lado a lado: uma de cada vez."""
+    linhas = [[re.sub(r"<[^>]+>|\s+", " ", c).strip() for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", x, re.S)] for x in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S)]
+    n = max(map(len, linhas), default=0)
+    colunas = [[x[i] if i < len(x) else "" for x in linhas] for i in range(n)]
+    if sum(any(_DINHEIRO.search(c) and re.search("[a-zA-Z]", c) for c in k) for k in colunas) > 1:
+        return "\n\n" + "\n\n".join("\n".join(filter(None, k)) for k in colunas) + "\n\n"
+    return "\n\n" + "\n".join("  ".join(filter(None, x)) for x in linhas) + "\n\n"
+
+
+def _limpo(t):
+    """Tira do texto as marcas de tabela e de título, com uma linha do papel por linha."""
+    t = re.sub(r"<table.*?</table>", lambda m: _tabela(m[0]), t, flags=re.S)
+    t = re.sub(r"<[^>]+>", "", re.sub(r"</(p|h\d|li|div)>|<br\s*/?>", "\n", t))
+    linhas = [re.sub(r"^\s*(#+|[-*](?=\s)|---+)\s*", "", x).replace("**", "").strip() for x in html.unescape(t).split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(linhas)).strip()
+
+
+def _certeza_de(trecho, pedacos):
+    """Menor certeza do leitor ao copiar este trecho, na vez em que ele ficou mais em dúvida. 1 se o trecho não está no texto."""
+    texto, pos = "", []
+    for p in pedacos:
+        pos.append((len(texto), len(texto) + len(p["token"]), p["logprob"]))
+        texto += p["token"]
+    r = 1.0
+    for m in re.finditer(r"(?<![\d])" + re.escape(trecho) + r"(?![\d])", texto) if trecho else ():
+        r = min([r, *(2.718281828 ** p for a, b, p in pos if a < m.end() and b > m.start())])
+    return r
+
+
+def confere_com_o_texto(itens, saldos, total, texto, pedacos, h, hoje, titulo):
+    """Quem organiza não pode criar, mudar nem perder dinheiro: todo valor tem de estar no texto copiado, e todo valor do texto tem de aparecer no rascunho."""
+    linhas = [(x, m[0].strip()) for x in texto.split("\n") for m in _DINHEIRO.finditer(x)]
+    no_texto = {centavos(v) for v in re.findall(r"\d[\d.,]*", texto)}
+    for x in itens:
+        v = f"{x['valor'] // 100:,}".replace(",", ".") + f",{x['valor'] % 100:02d}"
+        formas = {v, v.replace(".", ""), v[:-3], v[:-3].replace(".", "")}
+        if x["valor"] not in no_texto or min(_certeza_de(f, pedacos) for f in formas) < CERTEZA:
+            x["duvidas"] = sorted({*x["duvidas"], "valor"})
+        if x["data"] and min(_certeza_de(f"{x['data'][8:]}{s}{x['data'][5:7]}", pedacos) for s in "/-.") < CERTEZA:
+            x["duvidas"] = sorted({*x["duvidas"], "data"})
+        if x["quem"] and min(_certeza_de(p, pedacos) for p in x["quem"].split()) < 0.5:
+            x["duvidas"] = sorted({*x["duvidas"], "quem"})
+    tem = Counter([x["valor"] for x in itens] + [x["valor"] for x in saldos] + [total])
+    for linha, v in linhas:
+        v = centavos(v)
+        if not v:
+            continue
+        if tem[v] > 0:
+            tem[v] -= 1
+            continue
+        d = re.search(r"(?<!\d)\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?(?!\d)", linha)
+        itens.append({"foto": h, "escrito": linha[:300], "tipo": "compra", "data": dia(d[0], hoje, titulo)[0] if d else "", "valor": v, "quem": "", "desc": "", "obra": "", "categoria": "Outros",
+                      "forma": SEM_FORMA, "duvidas": ["data", "desc", "quem", "tipo", "valor"], "parte": "", "pos": len(itens)})
+    return itens
+
+
 # ---------- a IA ----------
 def _motor(pasta):
     """Caminho do llama-server. Ele vem compactado dentro do programa e é aberto no primeiro uso."""
@@ -238,7 +309,17 @@ class IA:
 
     def estado(self):
         return {"pronta": self.pronta(), "etapa": self.etapa, "erro": self.erro, "feito": self.feito, "foto": self.foto, "segundos": round(time.time() - self.inicio) if self.inicio else 0,
-                "total": self.total or sum(a["tamanho"] for a in MODELO["arquivos"]), "modelo": MODELO["nome"]}
+                "total": self.total or sum(a["tamanho"] for a in MODELO["arquivos"]), "modelo": MODELO["nome"], "dentro": self.dentro()}
+
+    def dentro(self):
+        """A IA inteira veio neste .exe?"""
+        tem = embutida.arquivos()
+        return all(tem.get(a["nome"], (0, 0))[1] == a["tamanho"] for a in MODELO["arquivos"])
+
+    def guardar(self):
+        """Ao abrir: se a IA veio no .exe e ainda não está no computador, guarda. As próximas versões já a encontram."""
+        if not self.pronta() and self.dentro():
+            self.baixar()
 
     def _comecar(self, etapa, f, *a):
         with self._trava:
@@ -268,7 +349,7 @@ class IA:
 
     # ---------- baixar ----------
     def baixar(self):
-        self._comecar("baixando", self._baixar)
+        self._comecar("guardando" if self.dentro() else "baixando", self._baixar)
 
     def _baixar(self):
         os.makedirs(self.pasta, exist_ok=True)
@@ -285,6 +366,32 @@ class IA:
         if os.path.exists(fim) and os.path.getsize(fim) == a["tamanho"]:
             self.feito = base + a["tamanho"]
             return
+        posicao, tamanho = embutida.arquivos().get(a["nome"], (0, 0))
+        if tamanho == a["tamanho"]:
+            self._copiar(a, parte, posicao)
+        else:
+            self._da_internet(a, parte, base)
+        h = hashlib.sha256()
+        with open(parte, "rb") as f:
+            while b := f.read(1 << 22):
+                h.update(b)
+        if h.hexdigest() != a["sha256"]:
+            os.remove(parte)
+            raise Erro("O arquivo da IA chegou com defeito e foi descartado. Tente de novo.")
+        os.replace(parte, fim)
+
+    def _copiar(self, a, parte, posicao):
+        falta = a["tamanho"]
+        with open(sys.executable, "rb") as de, open(parte, "wb") as f:
+            de.seek(posicao)
+            while falta and (b := de.read(min(falta, 1 << 22))):
+                if self._parar.is_set():
+                    raise Erro("A preparação da IA foi pausada.")
+                f.write(b)
+                falta -= len(b)
+                self.feito += len(b)
+
+    def _da_internet(self, a, parte, base):
         for tentativa in range(6):
             tem = os.path.getsize(parte) if os.path.exists(parte) else 0
             if tem > a["tamanho"]:
@@ -310,14 +417,6 @@ class IA:
                     raise Erro("Download pausado. O que já veio está guardado.") from None
         if not os.path.exists(parte) or os.path.getsize(parte) != a["tamanho"]:
             raise Erro("A internet caiu durante o download. Tente de novo: ele continua de onde parou.")
-        h = hashlib.sha256()
-        with open(parte, "rb") as f:
-            while b := f.read(1 << 22):
-                h.update(b)
-        if h.hexdigest() != a["sha256"]:
-            os.remove(parte)
-            raise Erro("O arquivo da IA chegou com defeito e foi descartado. Tente de novo.")
-        os.replace(parte, fim)
 
     # ---------- ler ----------
     def ler(self, fotos, pronto):
@@ -330,13 +429,12 @@ class IA:
 
     def _ler(self, fotos, pronto):
         self.foto, self.inicio, titulo = (0, len(fotos)), time.time(), ""
-        porta, chave = self._ligar()
         try:
             for n, (h, jpeg) in enumerate(fotos, 1):
                 self.foto = (n, len(fotos))
                 lido, erro = None, ""
                 try:
-                    lido = self._uma(porta, chave, h, jpeg, titulo)
+                    lido = self._uma(h, jpeg, titulo)
                     titulo = lido["titulo"] or titulo
                 except FotoRuim as e:
                     erro = str(e)
@@ -346,16 +444,15 @@ class IA:
         finally:
             self._desligar()
 
-    def _ligar(self):
+    def _ligar(self, modelo, olhos=None):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             porta = s.getsockname()[1]
         chave = secrets.token_hex(16)
-        modelo, olhos = (self._caminho(a) for a in MODELO["arquivos"])
         registro = open(os.path.join(self.pasta, "motor.log"), "wb")
         try:
             self._proc = subprocess.Popen(
-                [_motor(self.pasta), "-m", modelo, "--mmproj", olhos, "-c", "12288", "-np", "1", "-t", str(max(2, min(8, (os.cpu_count() or 4) // 2 if (os.cpu_count() or 4) > 4 else os.cpu_count() or 4))),
+                [_motor(self.pasta), "-m", modelo, *(["--mmproj", olhos] if olhos else []), "-c", "8192", "-np", "1", "-t", str(max(2, min(8, (os.cpu_count() or 4) // 2 if (os.cpu_count() or 4) > 4 else os.cpu_count() or 4))),
                  "--host", "127.0.0.1", "--port", str(porta), "--jinja", "--no-webui", "--cache-ram", "0"],
                 stdin=subprocess.DEVNULL, stdout=registro, stderr=subprocess.STDOUT, env={**os.environ, "LLAMA_API_KEY": chave},
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
@@ -382,11 +479,10 @@ class IA:
             p.kill()
             p.wait(10)
 
-    def _uma(self, porta, chave, h, jpeg, anterior=""):
-        corpo = {"messages": [{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}}, {"type": "text", "text": PEDIDO}]}],
-            "temperature": 0, "max_tokens": 5000, "logprobs": True, "top_logprobs": 1, "chat_template_kwargs": {"enable_thinking": False},
-            "response_format": {"type": "json_schema", "json_schema": {"name": "lancamentos", "schema": ESQUEMA, "strict": True}}}
+    def _pergunta(self, modelo, olhos, conteudo, **k):
+        """Liga uma das IAs, faz uma pergunta e desliga. Uma de cada vez, para caber em 4 GB de memória."""
+        porta, chave = self._ligar(modelo, olhos)
+        corpo = {"messages": [{"role": "user", "content": conteudo}], "temperature": 0, "logprobs": True, "top_logprobs": 1, "chat_template_kwargs": {"enable_thinking": False}, **k}
         r = urllib.request.Request(f"http://127.0.0.1:{porta}/v1/chat/completions", json.dumps(corpo).encode(),
                                    {"Content-Type": "application/json", "Authorization": "Bearer " + chave})
         try:
@@ -397,17 +493,35 @@ class IA:
                 raise Erro("Leitura cancelada.") from None
             logging.exception("leitura do manuscrito")
             raise Erro("A IA parou no meio da leitura. Feche outros programas e tente de novo.") from None
+        finally:
+            self._desligar()
         if e.get("finish_reason") == "length":
             raise FotoRuim("A folha tem linhas demais para uma foto só. Fotografe em partes.")
-        lido = json.loads(e["message"]["content"])
+        return e["message"]["content"], (e.get("logprobs") or {}).get("content") or []
+
+    def _uma(self, h, jpeg, anterior=""):
+        leitor, olhos, organiza = (self._caminho(a) for a in MODELO["arquivos"])
+        im = Image.open(io.BytesIO(jpeg))
+        im.thumbnail((LADO, LADO))
+        b = io.BytesIO()
+        im.convert("RGB").save(b, "JPEG", quality=92)
+        texto, pedacos = self._pergunta(leitor, olhos, [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()}}], max_tokens=3000)
+        texto = _limpo(texto)
+        self.texto = texto
+        if len(re.findall(r"\d", texto)) < 3:
+            return {"folha": "outro", "titulo": "", "total": 0, "saldos": [], "itens": []}
+        r, certezas = self._pergunta(organiza, None, PEDIDO + "\n" + texto, max_tokens=5000, response_format={"type": "json_schema", "json_schema": {"name": "lancamentos", "schema": ESQUEMA, "strict": True}})
+        lido = json.loads(r)
         titulo = lido.get("titulo") or ""
         # folha sem título costuma continuar a anterior: o mês e o ano vêm de lá, e o sócio confere
         herdado = anterior if not re.search("|".join(k[:3] for k in MESES) + r"|20\d\d", _plano(titulo)) else ""
-        itens = rascunho(lido["lancamentos"], _certezas((e.get("logprobs") or {}).get("content") or []), h, date.today(), titulo, herdado)
+        itens = rascunho(lido["lancamentos"], _certezas(certezas), h, date.today(), titulo, herdado)
         if herdado:
             for x in itens:
                 if x["data"][:4] not in x["escrito"] and "data" not in x["duvidas"]:
                     x["duvidas"] = sorted([*x["duvidas"], "data"])
         saldos = [{"data": dia(x["data"], date.today(), titulo)[0], "valor": centavos(x["valor"])} for x in lido.get("saldos") or [] if centavos(x["valor"])]
         itens, saldos, total = separa_saldos(itens, saldos, centavos(lido.get("total")))
+        if lido.get("folha") == "manuscrito":
+            itens = confere_com_o_texto(itens, saldos, total, texto, pedacos, h, date.today(), f"{titulo} {herdado}")
         return {"folha": lido.get("folha") or "manuscrito", "titulo": titulo[:100], "total": total, "saldos": saldos, "itens": itens}
